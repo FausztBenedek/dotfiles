@@ -103,11 +103,10 @@ for your answer), **Open** (question).
 - D22. Format of defaults and local override file: **restricted TOML** (P2a).
 - D23. Design phase is over ("proceed with phase 1"): P6 step 1 (skeleton) is
   done. Later steps start one at a time on request.
-- D25. Known issue: this repo uses git's `sha256` object format, which nix's
-  libgit2 cannot read, so `nix flake check .` fails in the working tree.
-  Workaround for now: `nix flake check path:.`. Remote consumers
-  (`github:...`) are unaffected. Converting the repo to sha1 would need a
-  history rewrite, so it is left as an open question.
+- D25. The repo was first created with git's `sha256` object format, which
+  nix's libgit2 cannot read (`nix flake check .` failed). It was converted to
+  `sha1` (history preserved, GitHub repo recreated), so flakes work from the
+  working tree and from `github:` alike.
 
 ## Current plan (proposals, adjusted to answers)
 
@@ -258,5 +257,4 @@ Therefore:
 
 ## Open questions
 
-- Q1. Keep the sha256 object format (D25) or re-init the repo as sha1 while it
-  has a single commit?
+None.
