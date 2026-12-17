@@ -1,0 +1,16 @@
+# Conversation / scratch files (D20)
+PROMPT.md
+ANSWER*.md
+aws.sh
+
+# Per-machine overrides must live outside the tree (D12); belt and braces
+*.local.toml
+local/
+
+# Nix build results
+result
+result-*
+
+# OS / editor noise
+.DS_Store
+*.swp

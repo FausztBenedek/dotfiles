@@ -79,10 +79,13 @@ for your answer), **Open** (question).
 
 ### Scope of the first milestone
 
-- D15. **Only CI spin-up now.** Concrete tool configs (neovim, python, java,
-  ...) are *not* migrated yet; I want to understand how they get installed
-  first, and they come later one by one.
-- D16. Pi will get its **own sub-flake** (in addition to neovim's), so it can
+- D15. **CI spin-up, with neovim as the only pilot config.** Neovim is the one
+  concrete tool migrated in the first milestone; it exercises the whole chain
+  (native config in `configs/`, nix delivery, bootstrap delivery, option in
+  `defaults/options.toml` defaulting to off, CI on all three OSes, test on the
+  EC2 box). Python, java and all other tools are *not* migrated yet; I want to
+  understand how they get installed first, and they come later one by one.
+- D16. Pi will get its **own sub-flake** (like neovim's, D15), so it can
   be consumed and updated on its own. Independent updates otherwise via
   multiple pinned nixpkgs inputs in one root `flake.lock` (round 1 answer:
   "enough").
@@ -98,9 +101,13 @@ for your answer), **Open** (question).
   private key in `~/.ssh/dotfiles-ec2`), security group `dotfiles-ec2` (no
   inbound rules yet), budget `dotfiles-5usd` ($5/month).
 - D22. Format of defaults and local override file: **restricted TOML** (P2a).
-- D23. Current phase: **only the design document is edited**. No repo files
-  (flake, workflows, scripts), no pushes, no AWS resources beyond the above,
-  until you say the design is done.
+- D23. Design phase is over ("proceed with phase 1"): P6 step 1 (skeleton) is
+  done. Later steps start one at a time on request.
+- D25. Known issue: this repo uses git's `sha256` object format, which nix's
+  libgit2 cannot read, so `nix flake check .` fails in the working tree.
+  Workaround for now: `nix flake check path:.`. Remote consumers
+  (`github:...`) are unaffected. Converting the repo to sha1 would need a
+  history rewrite, so it is left as an open question.
 
 ## Current plan (proposals, adjusted to answers)
 
@@ -113,7 +120,8 @@ dotfiles/
   configs/<tool>/        # native config files, incl. generated ones (empty at first, D15)
   specs/window-manager.md  # markdown spec(s) for agent-generated configs (D6, D24)
   nix/                   # flake pieces: options, modules, checks
-  pi/                    # sub-flake (D16), nvim/ later the same way
+  nvim/                  # pilot (D15); sub-flake (D16)
+  pi/                    # sub-flake (D16), later
   bootstrap/
     unix.sh              # macOS/Linux without nix
     windows.ps1          # user-level only, scoop, no admin
@@ -232,19 +240,23 @@ Therefore:
     stays the cheap headless `t3.small`. i3 is light enough that `t3.small` may
     suffice even headed; decide when measured, not now.
 
-### P6. Next steps (milestone 1: CI spin-up), not started (D23)
+### P6. Next steps (milestone 1: CI spin-up)
 
-1. Push skeleton (README, DESIGN.md, flake with defaults, empty module set,
+1. **Done.** Push skeleton (README, DESIGN.md, flake with defaults, empty module set,
    `.gitignore` that also ignores scratch conversation files and local
    override files), directly to `main`.
 2. Workflows: `ubuntu`, `macos`, `windows` jobs from P4 (first only run
    "evaluate default config").
 3. `tools/ec2.sh` + budget alarm, test by launching the box once, applying the
    default config, terminating it.
-4. Only then, tool by tool: keyboard, neovim (own sub-flake), pi (own
-   sub-flake), home-manager modules, nixos, tiling specs.
+4. Pilot: neovim (D15), as its own sub-flake with the config copied from the
+   old working tree. Done when CI is green on all three OSes with the
+   `neovim` option turned on in an example override, and the EC2 box applies
+   it from the local override.
+5. Only then, tool by tool: keyboard, pi (own sub-flake), home-manager
+   modules, nixos, tiling specs.
 
 ## Open questions
 
-None. The design is waiting for your review; implementation (P6) starts only
-when you say "go" (D23).
+- Q1. Keep the sha256 object format (D25) or re-init the repo as sha1 while it
+  has a single commit?
