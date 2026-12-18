@@ -246,7 +246,8 @@ _bootstrap_nvim_tools() (
     elif [ "$package_name" != - ] && [ "$package_manager" = brew ]; then
       if [ "$dry_run_is_on" = yes ]; then
         _bootstrap_log_dry_run "run: brew install $package_name"
-      elif brew install "$package_name" >&2; then
+      # </dev/null: brew reads standard input, which here holds the rest of the list.
+      elif brew install "$package_name" >&2 </dev/null; then
         printf '%s\n' "installed: $tool_name"
       else
         printf '%s\n' "failed:  $tool_name (brew install $package_name)"
@@ -266,7 +267,7 @@ _bootstrap_nvim_tools() (
     [ -n "$npm_package_name" ] || continue
     if [ "$dry_run_is_on" = yes ]; then
       _bootstrap_log_dry_run "run: npm install --global $npm_package_name"
-    elif command -v npm >/dev/null 2>&1 && npm install --global "$npm_package_name" >&2; then
+    elif command -v npm >/dev/null 2>&1 && npm install --global "$npm_package_name" >&2 </dev/null; then
       printf '%s\n' "installed: $npm_package_name (npm)"
     else
       printf '%s\n' "not installed (npm failed): $npm_package_name"

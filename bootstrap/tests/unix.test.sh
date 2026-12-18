@@ -77,6 +77,7 @@ make_stub_path() { # directory
   # brew install X makes a stand-in for the program of X; npm for node.
   cat >"$bin_dir/brew" <<'BREW'
 #!/bin/sh
+cat >/dev/null # like the real one, which reads its standard input
 echo "brew $*" >>"$STUB_LOG_FILE"
 [ "$1" = install ] || exit 0
 [ -z "${STUB_BREW_FAILS:-}" ] || exit 1
@@ -97,6 +98,7 @@ done
 BREW
   cat >"$bin_dir/npm.template" <<'NPM'
 #!/bin/sh
+cat >/dev/null
 echo "npm $*" >>"$STUB_LOG_FILE"
 [ "$1" = install ] || exit 0
 bin_dir=$(dirname "$0")
@@ -736,6 +738,18 @@ test_nvim_installs_missing_tools_with_brew_and_npm() {
   assert_contains "$captured_stdout" "installed: stylua" "reported"
   assert_contains "$captured_stdout" "installed: fixjson (npm)" "reported"
   assert_not_contains "$(cat "$stub_log_file")" "brew install fixjson" "not with brew"
+}
+
+test_nvim_installs_every_missing_tool_not_only_the_first() {
+  setup_nvim_sandbox
+  remove_tool stylua
+  remove_tool shfmt
+  remove_tool ruff
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "nvim"
+  assert_contains "$(cat "$stub_log_file")" "brew install stylua" "the first"
+  assert_contains "$(cat "$stub_log_file")" "brew install shfmt" "the second: brew reads standard input, which must not be the list"
+  assert_contains "$(cat "$stub_log_file")" "brew install ruff" "the third"
 }
 
 test_nvim_uses_the_package_names_of_brew_not_the_tool_names() {
