@@ -14,21 +14,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Evaluate the default config with nix on both unix runners.
-  nix:
-    name: nix (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  # Evaluate the default config with nix on Linux.
+  linux:
+    name: linux
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - uses: cachix/install-nix-action@v32.1.1
+
+      # Evaluates the checks of every system, builds those of the runner's own.
+      - name: Flake check
+        run: nix flake check --all-systems --print-build-logs
+
+      - name: Evaluate default options
+        run: |
+          nix eval --json --apply 'f: f { }' .#lib.mkOptions
+
+  # Same checks on macOS.
+  macos:
+    name: macos
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v32.1.1
 
       # Evaluates the checks of every system, builds those of the runner's own.
       - name: Flake check
@@ -45,7 +61,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 

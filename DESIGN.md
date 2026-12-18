@@ -109,10 +109,10 @@ for your answer), **Open** (question).
   working tree and from `github:` alike.
 - D26. CI, first version ("implement phase 2" = P6 step 2): one workflow,
   `.github/workflows/ci.yml`, on push to `main`, on pull requests and on
-  manual dispatch. Jobs have generic names (D14): `nix (ubuntu-latest)`,
-  `nix (macos-latest)`, `windows`. Third-party actions are pinned to a commit
-  SHA (public repo, supply chain) and the token is `contents: read` only.
-  The nix jobs run `nix flake check --all-systems` (evaluates every system,
+  manual dispatch. One job per operating system, with generic names
+  (D14): `linux`, `macos`, `windows`. Third-party actions are pinned to an
+  exact version tag and the token is `contents: read` only.
+  The linux and macos jobs run `nix flake check --all-systems` (evaluates every system,
   builds the runner's own) and evaluate the default options. Windows has no
   nix, so it reads the same `defaults/options.toml` with
   `tools/check-defaults.ps1` under Windows PowerShell 5.1 and PowerShell 7.
