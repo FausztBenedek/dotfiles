@@ -282,6 +282,19 @@ for your answer), **Open** (question).
     6. `up --headed` (not built yet, D27) and any other argument of `up`,
        `status`, `apply` and `down` were silently ignored; they are refused.
 
+- D32. `ec2.sh up` ends with the ssh command to log in with ("print the exact
+  ssh command" answer): one line, last in the output, quoted (`%q`) so that it
+  can be pasted into a terminal as it is, also with spaces in the paths. It is
+  what the script's own ssh calls use (key file, `IdentitiesOnly`, the known
+  hosts file, trust on first use, the host key kept under the instance id,
+  D27), minus what only a script wants: `BatchMode` (a person may be asked for
+  a passphrase) and `ConnectTimeout`. It works right after `up`, as ssh is open
+  for this machine's IP, and the host key was already accepted while `up` waited
+  for ssh. When the IP changes later, `ec2.sh ssh` opens ssh for the new one
+  again; the line says so. A dry run of `up` launches nothing, so it prints none.
+  The "launched" line above it names the region the box is in (the one the
+  script resolved, D29), as the box is only to be found there.
+
 ## Current plan (proposals, adjusted to answers)
 
 ### P1. Layout

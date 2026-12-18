@@ -671,8 +671,9 @@ test_up_for_real_opens_ssh_launches_and_waits() {
   setup_sandbox
   run_ec2_real up
   assert_status 0 "$captured_status" "up"
-  assert_contains "$captured_stdout" "launched $fake_box_instance_id (t3.small, $fake_ami_id); terminates itself after 240 minutes" "up says what it launched"
-  assert_contains "$captured_stdout" "ready:" "up says when it is ready"
+  assert_contains "$captured_stdout" "launched $fake_box_instance_id (t3.small, $fake_ami_id) in us-west-2; terminates itself after 240 minutes" "up says what it launched, and in which region"
+  assert_contains "$captured_stdout" "ready; ssh is open for this machine's IP only (if that changes, '$ec2_script ssh' opens it again). Log in with:" "up says when it is ready"
+  assert_equals "ssh -i $HOME/keys/test-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=accept-new -o CheckHostIP=no -o HashKnownHosts=no -o ServerAliveInterval=15 -o HostKeyAlias=$fake_box_instance_id root@$fake_box_ip" "$(printf '%s\n' "$captured_stdout" | tail -n 1)" "the last line of up is the ssh command, and nothing else"
   assert_equals "22 $fake_own_ip/32" "$(cat "$stub_state_dir/inbound-rules")" "exactly one rule: ssh from this IP"
   assert_contains "$(cat "$stub_state_dir/box")" "$fake_box_instance_id running" "the box runs"
   assert_before "$(aws_calls)" "describe-key-pairs" "authorize-security-group-ingress" "the key pair is checked before anything is opened"
@@ -684,6 +685,9 @@ test_up_for_real_opens_ssh_launches_and_waits() {
   assert_contains "$ssh_calls_text" "HostKeyAlias=$fake_box_instance_id" "the host key is kept under the instance id"
   assert_contains "$ssh_calls_text" "StrictHostKeyChecking=accept-new" "the host key is trusted on first use"
   assert_contains "$ssh_calls_text" "IdentitiesOnly=yes" "only the key pair is offered"
+  assert_contains "$ssh_calls_text" "BatchMode=yes" "the script never waits for an answer to a question"
+  assert_not_contains "$(printf '%s\n' "$captured_stdout" | tail -n 1)" "BatchMode" "a person at a terminal may be asked for a passphrase"
+  assert_not_contains "$(printf '%s\n' "$captured_stdout" | tail -n 1)" "ConnectTimeout" "the command for a person has no time limit of the script"
   assert_file_mode "$HOME/.ssh" 700 "the ssh directory that ssh_box made is private"
   assert_contains "$(cat "$HOME/.ssh/known_hosts")" "$fake_box_instance_id ssh-ed25519" "the host key is remembered under the instance id"
 }
@@ -700,13 +704,55 @@ test_up_closes_ssh_again_when_the_launch_fails() {
   assert_equals "" "$(cat "$stub_state_dir/box")" "no box"
 }
 
+test_up_names_the_region_of_the_block_not_the_one_of_the_environment() {
+  setup_sandbox
+  write_config 'region = "eu-west-3"'
+  run_ec2_real up
+  assert_status 0 "$captured_status" "up"
+  assert_contains "$captured_stdout" "in eu-west-3; terminates itself" "the region the box is in"
+  assert_not_contains "$captured_stdout" "us-west-2" "not the region of the environment"
+}
+
 test_up_goes_on_while_the_box_is_not_listed_or_ssh_does_not_answer_yet() {
   setup_sandbox
   export FAKE_SSH_FAILURES=3
   echo 2 >"$stub_state_dir/hidden-lookups"
   run_ec2_real up
   assert_status 0 "$captured_status" "up"
-  assert_contains "$captured_stdout" "ready:" "up gets there in the end"
+  assert_contains "$captured_stdout" "ready;" "up gets there in the end"
+  assert_contains "$(printf '%s\n' "$captured_stdout" | tail -n 1)" "root@$fake_box_ip" "and prints the command for the box that it found"
+}
+
+# The command is meant to be pasted: run by the shells of this machine, it must
+# reach ssh with the arguments that the script meant, also when paths have spaces.
+test_the_ssh_command_of_up_can_be_pasted_into_a_terminal() {
+  setup_sandbox
+  mkdir -p "$HOME/my keys"
+  : >"$HOME/my keys/test key"
+  printf '[%s]\nkey = "test-key-pair"\nkey_file = "~/my keys/test key"\nsecurity_group = "test-security-group"\nknown_hosts = "~/my ssh/known hosts"\n' \
+    "$test_account_id" >"$DOTFILES_LOCAL_DIR/ec2.toml"
+  run_ec2_real up
+  assert_status 0 "$captured_status" "up"
+  local pasted_command shell_name
+  pasted_command=$(printf '%s\n' "$captured_stdout" | tail -n 1)
+  assert_contains "$pasted_command" "-i $HOME/my\\ keys/test\\ key" "the key file with a space is quoted"
+  assert_contains "$pasted_command" "UserKnownHostsFile=$HOME/my\\ ssh/known\\ hosts" "the known hosts file with a space is quoted"
+  for shell_name in bash zsh; do
+    command -v "$shell_name" >/dev/null || { echo "skip $current_test_name: $shell_name is not installed"; continue; }
+    : >"$stub_state_dir/ssh.calls"
+    run_captured "$shell_name" -c "$pasted_command" </dev/null
+    assert_status 0 "$captured_status" "the command pasted into $shell_name"
+    # The stand-in logs the arguments that it got, quoted the way the script quoted them.
+    assert_equals "$pasted_command" "$(cat "$stub_state_dir/ssh.calls")" "$shell_name hands ssh the arguments of the script, as one call"
+  done
+  assert_contains "$(cat "$HOME/my ssh/known hosts")" "$fake_box_instance_id ssh-ed25519" "the known hosts file of the command is the one of the script"
+}
+
+test_a_dry_run_of_up_prints_no_ssh_command() {
+  setup_sandbox
+  run_ec2_dry_run up
+  assert_status 0 "$captured_status" "up in a dry run"
+  assert_equals "" "$captured_stdout" "there is no box to log in to"
 }
 
 test_up_gives_up_after_5_minutes_without_ssh() {

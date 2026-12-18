@@ -3,7 +3,8 @@
 # Started from the maintainer's machine only; CI never starts instances.
 #
 #   tools/ec2.sh up              launch the box, open ssh for this machine's IP,
-#                                wait until ssh answers
+#                                wait until ssh answers, print the region and the
+#                                ssh command to log in with (to paste as it is)
 #   tools/ec2.sh status          show the box, if there is one
 #   tools/ec2.sh ssh [command]   shell (or one command) on the box
 #   tools/ec2.sh apply           copy the working tree to the box and run the
@@ -58,7 +59,7 @@ readonly local_config_file=${DOTFILES_LOCAL_DIR:-$HOME/.config/dotfiles-local}/e
 # Set by configure for the selected account: selected_account_id,
 # resolved_region, key_pair_name, private_key_file, security_group_name,
 # known_hosts_file, instance_type, lifetime_minutes, nixos_release and the array
-# ssh_options. Set by find_running_box: box_instance_id and box_public_ip.
+# ssh_login_options and ssh_options. Set by find_running_box: box_instance_id and box_public_ip.
 
 die() {
   echo "ec2.sh: $*" >&2
@@ -239,13 +240,17 @@ load_settings() {
 
 # The host key is trusted on first use and kept in plain text under the
 # instance id (see ssh_box), so that forget_host_key can find it again.
+#
+# ssh_login_options are what a person pastes into a terminal as well (see
+# print_ssh_command); ssh_options add what only a script wants: never ask a
+# question, and give up on an address that does not answer.
 set_ssh_options() {
-  ssh_options=(
-    -i "$private_key_file" -o IdentitiesOnly=yes -o BatchMode=yes
+  ssh_login_options=(
+    -i "$private_key_file" -o IdentitiesOnly=yes
     -o UserKnownHostsFile="$known_hosts_file" -o StrictHostKeyChecking=accept-new
-    -o CheckHostIP=no -o HashKnownHosts=no
-    -o ConnectTimeout=5 -o ServerAliveInterval=15
+    -o CheckHostIP=no -o HashKnownHosts=no -o ServerAliveInterval=15
   )
+  ssh_options=("${ssh_login_options[@]}" -o BatchMode=yes -o ConnectTimeout=5)
 }
 
 configure() {
@@ -353,6 +358,14 @@ ssh_box() {
   ssh "${ssh_options[@]}" -o HostKeyAlias="$box_instance_id" "root@$box_public_ip" "$@"
 }
 
+# Prints the ssh command that logs in to the box found by find_running_box, quoted
+# so that it can be pasted into a terminal as it is.
+print_ssh_command() {
+  local ssh_command_line
+  ssh_command_line=$(printf '%q ' ssh "${ssh_login_options[@]}" -o HostKeyAlias="$box_instance_id" "root@$box_public_ip")
+  echo "${ssh_command_line% }"
+}
+
 # A subshell, so that 'no running box' (a die) while the instance is still
 # coming up is one more try and not the end of 'up'.
 wait_for_ssh() {
@@ -433,11 +446,13 @@ cmd_up() {
     log_dry_run "wait until the instance runs and answers on ssh"
     return 0
   fi
-  echo "launched $instance_id ($instance_type, $ami_id); terminates itself after $lifetime_minutes minutes"
+  echo "launched $instance_id ($instance_type, $ami_id) in $resolved_region; terminates itself after $lifetime_minutes minutes"
 
   aws ec2 wait instance-running --instance-ids "$instance_id"
   wait_for_ssh
-  echo "ready: $0 ssh"
+  find_running_box
+  echo "ready; ssh is open for this machine's IP only (if that changes, '$0 ssh' opens it again). Log in with:"
+  print_ssh_command
 }
 
 cmd_status() {
