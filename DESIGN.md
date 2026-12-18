@@ -97,9 +97,9 @@ for your answer), **Open** (question).
   local config).
 - D18. Budget: **$5 per month**. Machines are spun down when not in use.
 - D21. The instance is launched only for experiments. You ran the one-time
-  setup yourself; verified read-only: key pair `dotfiles-ec2` (ed25519, local
-  private key in `~/.ssh/dotfiles-ec2`), security group `dotfiles-ec2` (no
-  inbound rules yet), budget `dotfiles-5usd` ($5/month).
+  setup yourself; verified read-only: an ed25519 key pair (private key on this
+  machine), a security group without inbound rules, budget `dotfiles-5usd`
+  ($5/month). Their names, and the key's file name, are local config (D28).
 - D22. Format of defaults and local override file: **restricted TOML** (P2a).
 - D23. Design phase is over ("proceed with phase 1"): P6 step 1 (skeleton) is
   done. Later steps start one at a time on request.
@@ -121,6 +121,115 @@ for your answer), **Open** (question).
   `key = value` entries inside a section, and whole-line `#` comments (no
   trailing comments, no dotted names), and fails on any `enable` that is not
   `false` (D13).
+  Each check runs on the runner of the platform it is about; linting and other
+  platform-independent checks run on the linux job only (`AGENTS.md`).
+- D27. EC2 test box, first version ("implement phase 3" = P6 step 3):
+  `tools/ec2.sh` with `up`, `status`, `ssh`, `apply`, `down`, and `lint` for the
+  config files. The one-time setup of D21 (key pair, security group, budget) is
+  used as is, not created.
+  - Instance: newest official NixOS AMI of release 26.05, `t3.small`, 20 GB
+    gp3 root volume deleted on termination, IMDSv2 only, CPU credits in
+    `standard` mode (so they can never be billed), shutdown behaviour
+    `terminate`. User data runs `shutdown -h +240`, so a forgotten box ends
+    itself; checked with a 2-minute box (D18). Release, type and lifetime can
+    be overridden per account (D29). Tagged `Name=fauszt-benedek-dotfiles-box`,
+    a constant of the script (not a setting), by which `down` finds the box
+    and its volume.
+  - Access: the security group stays **without inbound rules** at rest. `up`,
+    `ssh` and `apply` open tcp/22 for the current public IP (`/32`), replacing
+    the rule of an earlier IP; `down` removes every rule. 3389 is never opened (P5). Login is `root` with the
+    key pair. The host key is trusted on first use and remembered under the
+    instance id (not the address, which other boxes reuse), in plain text and
+    with exact entries only: `down` removes the lines of that id and nothing
+    else, without making backup files, so the known hosts file may be the
+    shared one (the default). Checked with a file holding an unrelated entry.
+  - `apply` copies the **working tree** (D10; tracked plus untracked-not-ignored
+    files, no `.git`) to the box with `tar` over ssh and runs the CI checks
+    there (`nix flake check --all-systems`, evaluate the default options).
+    That is all "applying the default config" means while the flake has no
+    modules; activation of modules joins `apply` with the first tool (step 4).
+  - `up` checks that the key pair exists in the account before it opens
+    anything, so a wrong name or region leaves no rule and no instance behind.
+  - Budget: `dotfiles-5usd` already mails an alert at 80 % of actual spend
+    (checked read-only); nothing changed there.
+  - Checked end to end from this machine: `up` (~45 s to a working ssh),
+    `apply` (~15 s, "all checks passed", 2 GB of RAM is enough), `down`
+    (~35 s), then no instance, no volume, no inbound rule left. Total cost of
+    the tests: a few cents.
+  - Not done yet: `up --headed` (needs the i3 config, D24) and spot instances.
+- D28. Which AWS account `tools/ec2.sh` may act in, and what stays out of the
+  repo. The profile is selected by the user before every run (`AWS_PROFILE`,
+  set by the `awsprofile` function); the script refuses to run without it. The
+  guard is an **allowlist of account ids**: every command first asks STS which
+  account the credentials resolve to and stops unless the local config (D29)
+  has a block for it, whatever profile, key or SSO session produced the
+  credentials (a profile name proves nothing). Without a config, the script
+  does nothing. The id is never printed. The existence of the security group is
+  a second, sanity-level check.
+  **Account ids are not committed.** AWS does not treat an id as a secret, but
+  it is identifying (it ties this public repo to a billing identity, and makes
+  targeted phishing and enumeration of roles and resources easier), it is
+  exactly what the header of this file forbids, and it cannot be taken back
+  from a public history. It buys nothing either: the local file does the same
+  job. A hash of the id in the repo does not help, because 10^12 candidates
+  are brute-forced in minutes.
+  **Nobody should be able to tell from this repo what the key, its file, the
+  known hosts file or the setup resources are called**, or which region they
+  are in ("all machine specific stuff" answer). The script hardcodes none of
+  it, no document names it, and the examples use obviously fake names. (The
+  original version of this file, commit `5515cb4`, already named the key pair
+  and its file in D21; that is history of the pushed branch and cannot be
+  changed without rewriting it.)
+- D29. Format of the EC2 config: restricted TOML (D22), in
+  `~/.config/dotfiles-local/ec2.toml` (outside the tree, D12). **One block per
+  account, named by the account id; the set of blocks is the allowlist of D28.**
+  Required in a block, because the AWS config cannot know them: `key` (key pair
+  name), `key_file` (private key file, a leading `~` is expanded),
+  `security_group` (name). Everything that has a default somewhere else is
+  optional and overridable per block:
+  - `region`: block, then `AWS_REGION`, then `AWS_DEFAULT_REGION`, then the
+    region of the selected AWS profile (the AWS CLI's own order; `aws
+    configure get` only reads the files, so the script applies it itself).
+    Everything else the AWS config provides (SSO, endpoints, ...) is inherited
+    by simply calling the CLI with the profile.
+  - `known_hosts` (default `~/.ssh/known_hosts`), `instance_type` (`t3.small`),
+    `lifetime_min` (240), `nixos_release` (26.05): defaults of the script.
+  The account lookup runs without the ambient region variables (STS needs
+  none, and a stray one breaks the call), which stay in effect for the region
+  order above. The parser accepts only the restricted subset and rejects
+  unknown settings, duplicate blocks or keys, and trailing comments, with the
+  file and line number (never the id). One tracked example,
+  `tools/example-configs/ec2.example.toml`, with two placeholder accounts: `111122223333` has
+  only the required settings, `444455556666` has every supported setting, each
+  with a comment. The bootstrap (D30) creates the local file from it; `ec2.sh`
+  creates nothing and without the file tells to run the bootstrap. An unedited
+  copy permits nothing, because its ids are not real accounts.
+  `ec2.sh lint FILE...` applies the parser without AWS access. CI runs it on
+  the example on the linux job only: it does not depend on the platform, and
+  platform-independent checks run once, on Linux (`AGENTS.md`). nix's
+  `fromTOML` was checked to read the example as well.
+
+- D30. `bootstrap/unix.sh`, first version: a library of one function per tool,
+  `bootstrap_<tool>`, plus `bootstrap_all`, so that what to bootstrap on a
+  machine can be mixed and matched. **Source it** in bash or zsh (the maintainer's
+  shell is zsh) and call the functions, or **run it** with tool names (none
+  means all). Sourcing must leave the shell as it was: the file sets no shell
+  option and no umask (the functions use subshells), never `exit`s, and finds its
+  own location in both shells at the moment it is read. Only bash and zsh are
+  supported; any other shell is refused. So far there is one tool, `ec2`, and
+  its function creates the local config (D12): `tools/example-configs/<tool>.
+  example.toml` becomes `~/.config/dotfiles-local/<tool>.toml` unless that file
+  exists; an existing file (or symlink) is never touched, so the functions are
+  safe to run again. The copy gets a comment on top with the absolute path of the
+  example (the file is outside the repo, so the path of this checkout may be in
+  it) and then the example verbatim; mode 600 in a directory of mode 700.
+  `ec2.sh` used to copy the example on its first run; that moved here, so one
+  place creates local files. The design (P1) lets the same file later link
+  `configs/` on machines without nix, as more functions. The Windows counterpart
+  does not exist yet. CI runs it on the linux and macos jobs (P4): it creates the
+  files in a temporary directory, must not overwrite an edited one, works when
+  sourced, and the linux job lints the result; the macos job also sources it in
+  zsh, the default shell there.
 
 ## Current plan (proposals, adjusted to answers)
 
@@ -140,6 +249,7 @@ dotfiles/
     windows.ps1          # user-level only, scoop, no admin
   tools/
     ec2.sh               # up / ssh / down for the test box
+    example-configs/     # examples of the local config files; bootstrap copies them (D30)
   .github/workflows/
 ```
 
@@ -204,13 +314,16 @@ offers a `sync`. CI runs it on `windows-latest` as a non-elevated user.
 
 ### P5. EC2 test box (implements D7/D17/D18)
 
-Cost facts (eu-central-1, approximate, to be verified at build time):
+Cost facts (eu-central-1, list prices read from the AWS pricing API in
+December 2026, D27):
 
 | Item                        | Price                                     |
 | --------------------------- | ----------------------------------------- |
-| `t3.small` on demand        | ~$0.021/h, i.e. ~240 h for $5             |
-| spot                        | usually 60-70% less                       |
-| 20 GB gp3 volume (running)  | ~$1.8/month, and it also bills when the instance is *stopped* |
+| `t3.small` on demand        | $0.024/h                                  |
+| public IPv4 address         | $0.005/h while the instance runs          |
+| 20 GB gp3 volume            | $0.0952/GB-month, i.e. ~$1.90/month, and it also bills when the instance is *stopped* |
+| all of the above, running   | ~$0.032/h, i.e. ~155 h for $5             |
+| `t3.small` spot             | ~$0.0085/h (seen), about 65% less         |
 
 Therefore:
 - **Terminate instead of stop**; volume is deleted on termination, so idle cost
@@ -245,7 +358,8 @@ Therefore:
     the best EC2 option is its headless backend + `wayvnc` (VNC, not RDP), no
     GPU so software rendering only. Treat as experimental.
   - Sizing: with i3 `t3.small` is probably enough; with XFCE/GNOME it would
-    need `t3.medium` (~$0.042/h, ~120 h for $5, spot cheaper).
+    need `t3.medium` ($0.048/h, ~90 h for $5 with the extras above, spot
+    cheaper).
   - RDP port 3389 is **never** opened to the internet: connect through an SSH
     tunnel (`ssh -L 3389:localhost:3389`), so the security group stays
     SSH-only from the current IP.
@@ -262,8 +376,10 @@ Therefore:
    only run "evaluate default config"). Not yet seen green on GitHub runners;
    checked locally with `nix flake check --all-systems`, `actionlint`, and the
    PowerShell script under PowerShell 7 against valid and invalid fixtures.
-3. `tools/ec2.sh` + budget alarm, test by launching the box once, applying the
-   default config, terminating it.
+3. **Done** (D27-D29). `tools/ec2.sh` + budget alarm, tested by launching the box,
+   applying the default config and terminating it, from this machine. The
+   budget alarm was already in place (D21). Not seen from CI, by design (P4);
+   CI only lints the example configs.
 4. Pilot: neovim (D15), as its own sub-flake with the config copied from the
    old working tree. Done when CI is green on all three OSes with the
    `neovim` option turned on in an example override, and the EC2 box applies

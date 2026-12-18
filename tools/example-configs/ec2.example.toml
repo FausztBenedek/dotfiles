@@ -1,0 +1,43 @@
+# Local settings for tools/ec2.sh.
+#
+# bootstrap/unix.sh copies this file to ~/.config/dotfiles-local/ec2.toml, if
+# that does not exist yet; edit that copy and delete the block you do not need.
+# The copy is not part of the repository and must never be committed (D12, D28).
+#
+# One block per AWS account the script may act in. The block name is the 12-digit
+# account id (`aws sts get-caller-identity --query Account --output text`); an
+# account without a block is refused. The profile is selected with AWS_PROFILE
+# before running, and everything the AWS config provides is taken from there.
+# Restricted TOML (D22): strings in double quotes, numbers bare, comments on
+# their own line only.
+#
+# All ids and names below are placeholders: replace every one of them.
+
+# The minimal block: only what the AWS config cannot provide.
+[111122223333]
+key = "example-key-pair"
+key_file = "~/.ssh/example-key-pair"
+security_group = "example-security-group"
+
+# The same, with every setting the script supports.
+[444455556666]
+# Required. Name of the EC2 key pair registered in this account.
+key = "another-key-pair"
+# Required. Private key file of that key pair; a leading ~ is expanded.
+key_file = "~/.ssh/another-key-pair"
+# Required. Name of the security group that holds the ssh rule. It is one-time
+# setup (D21) and has no inbound rules at rest.
+security_group = "another-security-group"
+# Region of the box and of the one-time setup.
+# Default: AWS_REGION, then AWS_DEFAULT_REGION, then the region of the AWS profile.
+region = "us-east-1"
+# File that remembers the box's ssh host keys. Default: ~/.ssh/known_hosts.
+# Entries are only added, and removed again when the box goes away, so sharing
+# the usual file is fine.
+known_hosts = "~/.ssh/another-ec2.known_hosts"
+# Instance type. Default: t3.small.
+instance_type = "t3.medium"
+# Minutes until the box terminates itself. Default: 240.
+lifetime_min = 120
+# NixOS release of the AMI. Default: 26.05.
+nixos_release = "26.05"

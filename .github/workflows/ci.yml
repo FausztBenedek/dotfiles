@@ -34,6 +34,25 @@ jobs:
         run: |
           nix eval --json --apply 'f: f { }' .#lib.mkOptions
 
+      # Creates the local config from the examples, leaves an edited one alone,
+      # and works when sourced into a shell.
+      - name: Bootstrap local config
+        run: |
+          export DOTFILES_LOCAL_DIR="$RUNNER_TEMP/dotfiles-local"
+          bootstrap/unix.sh
+          echo '# edited' >> "$DOTFILES_LOCAL_DIR/ec2.toml"
+          bootstrap/unix.sh
+          grep -qx '# edited' "$DOTFILES_LOCAL_DIR/ec2.toml"
+          rm "$DOTFILES_LOCAL_DIR/ec2.toml"
+          bash -c '. bootstrap/unix.sh && bootstrap_ec2'
+          test -f "$DOTFILES_LOCAL_DIR/ec2.toml"
+          tools/ec2.sh lint "$DOTFILES_LOCAL_DIR/ec2.toml"
+
+      # Platform independent, so it runs here only (AGENTS.md). The example is
+      # copied to new machines and must stay valid.
+      - name: Lint EC2 example config
+        run: tools/ec2.sh lint tools/example-configs/ec2.example.toml
+
   # Same checks on macOS.
   macos:
     name: macos
@@ -53,6 +72,22 @@ jobs:
       - name: Evaluate default options
         run: |
           nix eval --json --apply 'f: f { }' .#lib.mkOptions
+
+      # Creates the local config from the examples, leaves an edited one alone,
+      # and works when sourced into a shell.
+      - name: Bootstrap local config
+        run: |
+          export DOTFILES_LOCAL_DIR="$RUNNER_TEMP/dotfiles-local"
+          bootstrap/unix.sh
+          echo '# edited' >> "$DOTFILES_LOCAL_DIR/ec2.toml"
+          bootstrap/unix.sh
+          grep -qx '# edited' "$DOTFILES_LOCAL_DIR/ec2.toml"
+          rm "$DOTFILES_LOCAL_DIR/ec2.toml"
+          bash -c '. bootstrap/unix.sh && bootstrap_ec2'
+          test -f "$DOTFILES_LOCAL_DIR/ec2.toml"
+          rm "$DOTFILES_LOCAL_DIR/ec2.toml"
+          zsh -c '. bootstrap/unix.sh && bootstrap_ec2'
+          test -f "$DOTFILES_LOCAL_DIR/ec2.toml"
 
   # No nix on Windows: read the same defaults file with the restricted-TOML
   # reader, under both PowerShell flavours the bootstrap has to support.
