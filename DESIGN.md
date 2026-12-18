@@ -107,6 +107,20 @@ for your answer), **Open** (question).
   nix's libgit2 cannot read (`nix flake check .` failed). It was converted to
   `sha1` (history preserved, GitHub repo recreated), so flakes work from the
   working tree and from `github:` alike.
+- D26. CI, first version ("implement phase 2" = P6 step 2): one workflow,
+  `.github/workflows/ci.yml`, on push to `main`, on pull requests and on
+  manual dispatch. Jobs have generic names (D14): `nix (ubuntu-latest)`,
+  `nix (macos-latest)`, `windows`. Third-party actions are pinned to a commit
+  SHA (public repo, supply chain) and the token is `contents: read` only.
+  The nix jobs run `nix flake check --all-systems` (evaluates every system,
+  builds the runner's own) and evaluate the default options. Windows has no
+  nix, so it reads the same `defaults/options.toml` with
+  `tools/check-defaults.ps1` under Windows PowerShell 5.1 and PowerShell 7.
+  That script is the P2a lint and the seed of the reader in
+  `bootstrap/windows.ps1`: it accepts only `[section]` headers, one-line
+  `key = value` entries inside a section, and whole-line `#` comments (no
+  trailing comments, no dotted names), and fails on any `enable` that is not
+  `false` (D13).
 
 ## Current plan (proposals, adjusted to answers)
 
@@ -244,8 +258,10 @@ Therefore:
 1. **Done.** Push skeleton (README, DESIGN.md, flake with defaults, empty module set,
    `.gitignore` that also ignores scratch conversation files and local
    override files), directly to `main`.
-2. Workflows: `ubuntu`, `macos`, `windows` jobs from P4 (first only run
-   "evaluate default config").
+2. **Done** (D26). Workflows: `ubuntu`, `macos`, `windows` jobs from P4 (first
+   only run "evaluate default config"). Not yet seen green on GitHub runners;
+   checked locally with `nix flake check --all-systems`, `actionlint`, and the
+   PowerShell script under PowerShell 7 against valid and invalid fixtures.
 3. `tools/ec2.sh` + budget alarm, test by launching the box once, applying the
    default config, terminating it.
 4. Pilot: neovim (D15), as its own sub-flake with the config copied from the
