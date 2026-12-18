@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stand-in for curl in tools/tests/ec2.test.sh: answers the public IP of this
+# machine, FAKE_PUBLIC_IP, or fails if FAKE_CURL_FAILS is set.
+set -u
+state_dir=${STUB_STATE_DIR:?STUB_STATE_DIR is not set}
+printf 'curl %s\n' "$*" >>"$state_dir/curl.calls"
+[[ -z ${FAKE_CURL_FAILS:-} ]] || exit 6
+echo "${FAKE_PUBLIC_IP-198.51.100.7}"

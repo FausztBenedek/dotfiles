@@ -35,18 +35,16 @@ jobs:
           nix eval --json --apply 'f: f { }' .#lib.mkOptions
 
       # Creates the local config from the examples, leaves an edited one alone,
-      # and works when sourced into a shell.
-      - name: Bootstrap local config
-        run: |
-          export DOTFILES_LOCAL_DIR="$RUNNER_TEMP/dotfiles-local"
-          bootstrap/unix.sh
-          echo '# edited' >> "$DOTFILES_LOCAL_DIR/ec2.toml"
-          bootstrap/unix.sh
-          grep -qx '# edited' "$DOTFILES_LOCAL_DIR/ec2.toml"
-          rm "$DOTFILES_LOCAL_DIR/ec2.toml"
-          bash -c '. bootstrap/unix.sh && bootstrap_ec2'
-          test -f "$DOTFILES_LOCAL_DIR/ec2.toml"
-          tools/ec2.sh lint "$DOTFILES_LOCAL_DIR/ec2.toml"
+      # works when run and when sourced, and changes nothing in a dry run
+      # (DRY_RUN_DOTFILES=1). Everything happens in a temporary directory.
+      - name: Test bootstrap/unix.sh
+        run: bootstrap/tests/unix.test.sh
+
+      # Platform independent, so it runs here only (AGENTS.md). Runs the script
+      # against stand-ins for aws, ssh and curl, so it needs no account and no
+      # network; mostly in a dry run, which must change nothing.
+      - name: Test tools/ec2.sh
+        run: tools/tests/ec2.test.sh
 
       # Platform independent, so it runs here only (AGENTS.md). The example is
       # copied to new machines and must stay valid.
@@ -73,21 +71,10 @@ jobs:
         run: |
           nix eval --json --apply 'f: f { }' .#lib.mkOptions
 
-      # Creates the local config from the examples, leaves an edited one alone,
-      # and works when sourced into a shell.
-      - name: Bootstrap local config
-        run: |
-          export DOTFILES_LOCAL_DIR="$RUNNER_TEMP/dotfiles-local"
-          bootstrap/unix.sh
-          echo '# edited' >> "$DOTFILES_LOCAL_DIR/ec2.toml"
-          bootstrap/unix.sh
-          grep -qx '# edited' "$DOTFILES_LOCAL_DIR/ec2.toml"
-          rm "$DOTFILES_LOCAL_DIR/ec2.toml"
-          bash -c '. bootstrap/unix.sh && bootstrap_ec2'
-          test -f "$DOTFILES_LOCAL_DIR/ec2.toml"
-          rm "$DOTFILES_LOCAL_DIR/ec2.toml"
-          zsh -c '. bootstrap/unix.sh && bootstrap_ec2'
-          test -f "$DOTFILES_LOCAL_DIR/ec2.toml"
+      # The same as on Linux, and it also sources the script into zsh, the
+      # default shell here.
+      - name: Test bootstrap/unix.sh
+        run: bootstrap/tests/unix.test.sh
 
   # No nix on Windows: read the same defaults file with the restricted-TOML
   # reader, under both PowerShell flavours the bootstrap has to support.

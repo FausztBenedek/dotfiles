@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Stand-in for the aws CLI in tools/tests/ec2.test.sh. It answers from a fake
+# account kept in files in $STUB_STATE_DIR (the box in "box", the inbound rules
+# in "inbound-rules") and from a few FAKE_* variables, and appends every call to
+# "aws.calls", so that a test can read what the script asked for and did.
+#
+# A call it does not know, and any call that changes something while
+# DRY_RUN_DOTFILES=1, is written to "violations" and fails: a dry run must not
+# get that far.
+set -u
+
+state_dir=${STUB_STATE_DIR:?STUB_STATE_DIR is not set}
+box_file=$state_dir/box
+inbound_rules_file=$state_dir/inbound-rules
+touch "$box_file" "$inbound_rules_file"
+
+# Same quoting as the dry run log ("%q"), so the two can be compared.
+{
+  printf 'region=%s default_region=%s | aws' "${AWS_REGION-unset}" "${AWS_DEFAULT_REGION-unset}"
+  printf ' %q' "$@"
+  printf '\n'
+} >>"$state_dir/aws.calls"
+
+violation() {
+  echo "aws stub: $*" >&2
+  echo "$*" >>"$state_dir/violations"
+  exit 97
+}
+
+# The value after the option $1 in the arguments that follow.
+option_value() {
+  local option_name=$1
+  shift
+  while [[ $# -gt 1 ]]; do
+    if [[ $1 == "$option_name" ]]; then
+      printf '%s' "$2"
+      return
+    fi
+    shift
+  done
+}
+
+# The IpPermissions of the security group, as 'describe-security-groups' prints
+# them (shortened).
+inbound_rules_json() {
+  local rules_json='' rule_port rule_cidr
+  while read -r rule_port rule_cidr; do
+    [[ -n $rule_port ]] || continue
+    rules_json+="${rules_json:+,}{\"IpProtocol\":\"tcp\",\"FromPort\":$rule_port,\"ToPort\":$rule_port,\"IpRanges\":[{\"CidrIp\":\"$rule_cidr\"}]}"
+  done <"$inbound_rules_file"
+  printf '[%s]\n' "$rules_json"
+}
+
+# The lines of the box file in one of the comma separated states $1.
+boxes_in_states() {
+  awk -v states=",$1," 'index(states, "," $2 ",")' "$box_file"
+}
+
+# The states in the instance-state-name filter among the arguments.
+filtered_states() {
+  local argument
+  for argument in "$@"; do
+    if [[ $argument == Name=instance-state-name,Values=* ]]; then
+      printf '%s' "${argument#Name=instance-state-name,Values=}"
+    fi
+  done
+}
+
+describe_instances() {
+  local jmespath_query matching_boxes remaining_hidden_lookups
+  jmespath_query=$(option_value --query "$@")
+  matching_boxes=$(boxes_in_states "$(filtered_states "$@")")
+  case $jmespath_query in
+    'Reservations[].Instances[].InstanceId')
+      awk '{ printf "%s%s", separator, $1; separator = "\t" } END { print "" }' <<<"$matching_boxes"
+      ;;
+    'Reservations[0].Instances[0].[InstanceId,PublicIpAddress]')
+      # A box that the listing does not show yet, as right after it started.
+      remaining_hidden_lookups=$(cat "$state_dir/hidden-lookups" 2>/dev/null || echo 0)
+      if [[ $remaining_hidden_lookups -gt 0 ]]; then
+        echo $((remaining_hidden_lookups - 1)) >"$state_dir/hidden-lookups"
+        matching_boxes=''
+      fi
+      if [[ -z $matching_boxes ]]; then
+        echo None
+      else
+        awk 'NR == 1 { print $1 "\t" $4 }' <<<"$matching_boxes"
+      fi
+      ;;
+    'Reservations[].Instances[].[InstanceId,State.Name,InstanceType,PublicIpAddress,LaunchTime]')
+      [[ -z $matching_boxes ]] || awk '{ print $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 }' <<<"$matching_boxes"
+      ;;
+    *) violation "unexpected describe-instances query: $jmespath_query" ;;
+  esac
+}
+
+terminate_instances() {
+  local instance_ids_text=$* remaining_file=$state_dir/box.new
+  awk -v ids=" ${instance_ids_text#*--instance-ids } " \
+    'index(ids, " " $1 " ") { $2 = "terminated" } { print }' "$box_file" >"$remaining_file"
+  mv "$remaining_file" "$box_file"
+}
+
+if [[ ${DRY_RUN_DOTFILES:-} == 1 ]]; then
+  case "${1:-} ${2:-}" in
+    'ec2 run-instances' | 'ec2 terminate-instances' | 'ec2 authorize-security-group-ingress' | \
+      'ec2 revoke-security-group-ingress' | 'ec2 wait')
+      violation "$1 $2 was called in a dry run"
+      ;;
+  esac
+fi
+
+case "${1:-} ${2:-}" in
+  'sts get-caller-identity')
+    if [[ -n ${FAKE_STS_ERROR:-} ]]; then
+      echo "$FAKE_STS_ERROR" >&2
+      exit 255
+    fi
+    echo "${FAKE_STS_ANSWER:-111122223333}"
+    ;;
+  'configure get')
+    [[ -n ${FAKE_PROFILE_REGION:-} ]] || exit 1
+    echo "$FAKE_PROFILE_REGION"
+    ;;
+  'ec2 describe-security-groups')
+    case " $* " in
+      *' --group-names '*)
+        if [[ -n ${FAKE_NO_SECURITY_GROUP:-} ]]; then
+          echo "An error occurred (InvalidGroup.NotFound) when calling the DescribeSecurityGroups operation" >&2
+          exit 254
+        fi
+        echo sg-0123456789abcdef0
+        ;;
+      *' --group-ids '*) inbound_rules_json ;;
+      *) violation "unexpected describe-security-groups call" ;;
+    esac
+    ;;
+  'ec2 describe-images')
+    if [[ -n ${FAKE_NO_AMI:-} ]]; then echo None; else echo ami-0123456789abcdef0; fi
+    ;;
+  'ec2 describe-key-pairs')
+    if [[ -n ${FAKE_NO_KEY_PAIR:-} ]]; then
+      echo "An error occurred (InvalidKeyPair.NotFound) when calling the DescribeKeyPairs operation" >&2
+      exit 254
+    fi
+    ;;
+  'ec2 describe-instances') describe_instances "$@" ;;
+  'ec2 authorize-security-group-ingress')
+    echo "$(option_value --port "$@") $(option_value --cidr "$@")" >>"$inbound_rules_file"
+    ;;
+  'ec2 revoke-security-group-ingress') : >"$inbound_rules_file" ;;
+  'ec2 run-instances')
+    if [[ -n ${FAKE_RUN_INSTANCES_ERROR:-} ]]; then
+      echo "$FAKE_RUN_INSTANCES_ERROR" >&2
+      exit 254
+    fi
+    echo "i-0123456789abcdef0 running $(option_value --instance-type "$@") 203.0.113.10 2000-01-01T00:00:00Z" >>"$box_file"
+    echo i-0123456789abcdef0
+    ;;
+  'ec2 terminate-instances') terminate_instances "$@" ;;
+  'ec2 wait') ;;
+  *) violation "unexpected call: $*" ;;
+esac

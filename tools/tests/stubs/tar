@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The real tar, with the call logged, so that tools/tests/ec2.test.sh can tell
+# whether a script made an archive. In a dry run it must not be called.
+set -u
+state_dir=${STUB_STATE_DIR:?STUB_STATE_DIR is not set}
+if [[ ${DRY_RUN_DOTFILES:-} == 1 ]]; then
+  echo "tar stub: called in a dry run: $*" >&2
+  echo "tar $*" >>"$state_dir/violations"
+  exit 97
+fi
+printf 'tar %s\n' "$*" >>"$state_dir/tar.calls"
+exec "${STUB_REAL_TAR:?STUB_REAL_TAR is not set}" "$@"

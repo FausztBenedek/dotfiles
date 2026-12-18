@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stand-in for sleep in tools/tests/ec2.test.sh: the waits of the script take no time.
+exit 0

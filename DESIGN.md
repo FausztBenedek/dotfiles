@@ -226,10 +226,61 @@ for your answer), **Open** (question).
   `ec2.sh` used to copy the example on its first run; that moved here, so one
   place creates local files. The design (P1) lets the same file later link
   `configs/` on machines without nix, as more functions. The Windows counterpart
-  does not exist yet. CI runs it on the linux and macos jobs (P4): it creates the
-  files in a temporary directory, must not overwrite an edited one, works when
-  sourced, and the linux job lints the result; the macos job also sources it in
-  zsh, the default shell there.
+  does not exist yet. CI runs its tests (D31) on the linux and macos jobs (P4);
+  the macos job also sources it in zsh, the default shell there.
+
+- D31. `DRY_RUN_DOTFILES` and the tests of the two scripts ("add a test script"
+  answer). Scope: `bootstrap/unix.sh` and `tools/ec2.sh`, the scripts that
+  change something; `tools/check-defaults.ps1` only reads, so it has no dry run.
+  - `DRY_RUN_DOTFILES=1` makes the script change nothing, on this machine, on
+    AWS and on the box, and say on stderr, as `dry run: would ...`, what it
+    would have done. Lookups still run (the config, the account, the AMI, the
+    box, the public IP), so a dry run says what a real run would do *now*, and
+    stops where a real run would stop. Unset, empty or `0` is a real run; **any
+    other value is refused**, so that a typo such as `true` cannot start the real
+    run that was meant to be a dry one. In `ec2.sh` every change goes through
+    `perform` (a command: run, or logged in the form it would run), `log_dry_run`
+    or `is_dry_run`; waits are logged, not run, as there is nothing to wait for.
+  - Tests: `bootstrap/tests/unix.test.sh` and `tools/tests/ec2.test.sh`, with
+    shared helpers in `tests/lib.sh` and, for `ec2.sh`, stand-ins for `aws`,
+    `ssh`, `curl`, `tar` and `sleep` in `tools/tests/stubs`. No account, key or
+    network is needed; each test has its own home, local config directory and
+    fake AWS account (a box and inbound rules, kept in files), and every call
+    of a stand-in is logged. Fake names, ids, regions and IPs only (D28).
+  - What a dry run test asserts: no file in the sandbox changed (a snapshot of
+    names, modes and checksums before and after), the fake account is the same,
+    `ssh` and `tar` were never started, `aws` was only asked questions (and the
+    stand-ins themselves refuse a change in a dry run), and the account id is
+    never printed. A few tests run for real against the fake account, because a
+    dry run cannot reach what they check (a refused launch, the removal of a
+    host key, the archive that is sent), and four compare what a dry run
+    announces on AWS with what the real run does. The `unix.sh` tests also hold
+    it to what its header promises about sourcing: bash and zsh, with `-eu`,
+    leave their options, umask, directory, traps and aliases as they were, and
+    the only new names are `bootstrap_*`, `_bootstrap_*` and `_bootstrap_repo_dir`.
+    `TEST_FILTER=text` runs the tests with that text in the name.
+  - CI: the `unix.sh` tests run on the linux and macos jobs (they replace the
+    inline steps of D30; zsh cases need zsh, so they run on macos), the `ec2.sh`
+    tests on the linux job only (`AGENTS.md`). Checked locally with bash 3.2 and
+    5.3, with GNU and with BSD tools, and by breaking the scripts on purpose
+    (every guard of a dry run, every fix below, and each promise about sourcing
+    made at least one test fail).
+  - Bugs the tests found in `ec2.sh`, fixed:
+    1. Every command, `status` too, created the directory of the known hosts
+       file, and as 755 (ssh wants 700). It is made only when ssh is about to
+       run, as 700.
+    2. `ssh` and `apply` opened tcp/22 before looking for a box; without one the
+       rule stayed (D27: no inbound rules at rest). The box is looked up first.
+    3. A launch that AWS refuses (capacity, quota, instance type) left the rule
+       that `up` had opened. `up` closes it again.
+    4. While the instance was not listed yet, the "no running box" of the wait
+       for ssh ended `up`, with the box running and the rule open. It is one more
+       try now.
+    5. `down` rewrote a known hosts file without a trailing newline although it
+       held no line of the box (D27: only exact lines of the id are touched). It
+       now rewrites only if there is such a line.
+    6. `up --headed` (not built yet, D27) and any other argument of `up`,
+       `status`, `apply` and `down` were silently ignored; they are refused.
 
 ## Current plan (proposals, adjusted to answers)
 
@@ -247,9 +298,12 @@ dotfiles/
   bootstrap/
     unix.sh              # macOS/Linux without nix
     windows.ps1          # user-level only, scoop, no admin
+    tests/               # unix.test.sh (D31)
   tools/
     ec2.sh               # up / ssh / down for the test box
     example-configs/     # examples of the local config files; bootstrap copies them (D30)
+    tests/               # ec2.test.sh and its stand-ins for aws, ssh, curl (D31)
+  tests/lib.sh           # helpers shared by the test scripts (D31)
   .github/workflows/
 ```
 

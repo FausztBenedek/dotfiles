@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Stand-in for ssh in tools/tests/ec2.test.sh. Logs the call and what it was
+# fed on stdin (ssh.stdin.<call number> in $STUB_STATE_DIR), remembers the host
+# key like ssh does with StrictHostKeyChecking=accept-new, and fails the first
+# FAKE_SSH_FAILURES calls, like a box whose sshd is not up yet. In a dry run it
+# must not be called at all.
+set -u
+state_dir=${STUB_STATE_DIR:?STUB_STATE_DIR is not set}
+
+if [[ ${DRY_RUN_DOTFILES:-} == 1 ]]; then
+  echo "ssh stub: called in a dry run: $*" >&2
+  echo "ssh $*" >>"$state_dir/violations"
+  exit 97
+fi
+
+touch "$state_dir/ssh.calls"
+call_number=$(($(wc -l <"$state_dir/ssh.calls") + 1))
+{
+  printf 'ssh'
+  printf ' %q' "$@"
+  printf '\n'
+} >>"$state_dir/ssh.calls"
+cat >"$state_dir/ssh.stdin.$call_number"
+
+[[ $call_number -gt ${FAKE_SSH_FAILURES:-0} ]] || exit 255
+
+known_hosts_file='' host_key_alias=''
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    UserKnownHostsFile=*) known_hosts_file=${1#UserKnownHostsFile=} ;;
+    HostKeyAlias=*) host_key_alias=${1#HostKeyAlias=} ;;
+  esac
+  shift
+done
+if [[ -d $(dirname "$known_hosts_file") ]] && ! grep -qs "^$host_key_alias " "$known_hosts_file"; then
+  echo "$host_key_alias ssh-ed25519 AAAAfakehostkey" >>"$known_hosts_file"
+fi

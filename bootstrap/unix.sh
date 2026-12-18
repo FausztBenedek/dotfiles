@@ -26,6 +26,10 @@
 # existing file is never touched. The copy starts with a comment that says where
 # the example is, which documents every setting, so the reference is found from
 # the file being edited. DOTFILES_LOCAL_DIR replaces the directory, for tests.
+#
+# DRY_RUN_DOTFILES=1 creates nothing and only says on stderr, as "dry run: would
+# ...", what would be created. Unset, empty or 0 means a real run; any other
+# value is refused, so that a typo cannot start a real run.
 
 # ---- the shell and the checkout --------------------------------------------
 # Plain POSIX up to the end of this section: it runs in whatever shell sourced
@@ -33,6 +37,11 @@
 
 _bootstrap_error() {
   printf '%s\n' "bootstrap: $*" >&2
+}
+
+# What a dry run (DRY_RUN_DOTFILES=1) says instead of changing something.
+_bootstrap_log_dry_run() {
+  printf '%s\n' "dry run: would $*" >&2
 }
 
 # The path as the shell was given it, which may be relative to a directory the
@@ -76,6 +85,15 @@ _bootstrap_local_config() (
   local_config_dir=${DOTFILES_LOCAL_DIR:-$HOME/.config/dotfiles-local}
   local_config_file=$local_config_dir/$tool_name.toml
 
+  case ${DRY_RUN_DOTFILES:-} in
+    '' | 0) dry_run_is_on=no ;;
+    1) dry_run_is_on=yes ;;
+    *)
+      _bootstrap_error "DRY_RUN_DOTFILES must be 1 (dry run) or 0 or unset (real run), not '$DRY_RUN_DOTFILES'"
+      exit 1
+      ;;
+  esac
+
   if [ ! -f "$example_config_file" ]; then
     _bootstrap_error "no example at $example_config_file"
     exit 1
@@ -83,6 +101,12 @@ _bootstrap_local_config() (
   # -L as well: a dangling symlink is somebody's choice, not a missing file.
   if [ -e "$local_config_file" ] || [ -L "$local_config_file" ]; then
     printf '%s\n' "exists:  $local_config_file"
+    exit 0
+  fi
+
+  if [ "$dry_run_is_on" = yes ]; then
+    [ -d "$local_config_dir" ] || _bootstrap_log_dry_run "create the directory $local_config_dir"
+    _bootstrap_log_dry_run "create $local_config_file from $example_config_file"
     exit 0
   fi
 

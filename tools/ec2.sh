@@ -20,6 +20,10 @@
 # bootstrap/unix.sh creates the file from
 # tools/example-configs/ec2.example.toml, which documents every setting. The key
 # pair and the security group are one-time setup (D21) and are not created here.
+#
+# DRY_RUN_DOTFILES=1 changes nothing, here or on AWS or on the box: the lookups
+# still run, and every change is logged on stderr as "dry run: would ..."
+# instead. Unset, empty or 0 means a real run; any other value is refused.
 
 set -euo pipefail
 
@@ -63,6 +67,38 @@ die() {
 
 usage() {
   sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+# ---- dry run ---------------------------------------------------------------
+# Whatever changes something goes through perform, log_dry_run or is_dry_run, so
+# that DRY_RUN_DOTFILES=1 can promise that nothing is changed.
+
+# A typo such as DRY_RUN_DOTFILES=true must not start a real run.
+check_dry_run_setting() {
+  case ${DRY_RUN_DOTFILES:-} in
+    '' | 0 | 1) ;;
+    *) die "DRY_RUN_DOTFILES must be 1 (dry run) or 0 or unset (real run), not '$DRY_RUN_DOTFILES'" ;;
+  esac
+}
+
+is_dry_run() {
+  [[ ${DRY_RUN_DOTFILES:-} == 1 ]]
+}
+
+log_dry_run() {
+  echo "dry run: would $*" >&2
+}
+
+# Runs a command that changes something, or in a dry run only logs it. Its
+# output is empty in a dry run.
+perform() {
+  if is_dry_run; then
+    printf 'dry run: would run:' >&2
+    printf ' %q' "$@" >&2
+    printf '\n' >&2
+  else
+    "$@"
+  fi
 }
 
 # A leading ~ means the home directory.
@@ -199,7 +235,6 @@ load_settings() {
   lifetime_minutes=$(setting "$selected_account_id" lifetime_min "$default_lifetime_minutes")
   nixos_release=$(setting "$selected_account_id" nixos_release "$default_nixos_release")
   [[ -f $private_key_file ]] || die "private key $private_key_file not found (one-time setup, D21)"
-  mkdir -p "$(dirname "$known_hosts_file")"
 }
 
 # The host key is trusted on first use and kept in plain text under the
@@ -287,7 +322,7 @@ close_ssh() {
   inbound_rules_json=$(aws ec2 describe-security-groups --group-ids "$security_group_id" \
     --query 'SecurityGroups[0].IpPermissions' --output json)
   if [[ $inbound_rules_json != '[]' ]]; then
-    aws ec2 revoke-security-group-ingress --group-id "$security_group_id" --ip-permissions "$inbound_rules_json" >/dev/null
+    perform aws ec2 revoke-security-group-ingress --group-id "$security_group_id" --ip-permissions "$inbound_rules_json" >/dev/null
   fi
 }
 
@@ -298,7 +333,7 @@ open_ssh() {
   security_group_id=$(group_id)
   public_ip=$(current_ip)
   close_ssh
-  aws ec2 authorize-security-group-ingress --group-id "$security_group_id" \
+  perform aws ec2 authorize-security-group-ingress --group-id "$security_group_id" \
     --protocol tcp --port 22 --cidr "$public_ip/32" >/dev/null
 }
 
@@ -308,14 +343,22 @@ open_ssh() {
 # this id by 'down'.
 ssh_box() {
   find_running_box
+  if is_dry_run; then
+    log_dry_run "run on root@$box_public_ip: ${*:-a login shell}"
+    return 0
+  fi
+  # ssh adds the host key to the file, but does not create its directory.
+  (umask 077 && mkdir -p "$(dirname "$known_hosts_file")")
   # shellcheck disable=SC2029 # the command is meant to expand locally
   ssh "${ssh_options[@]}" -o HostKeyAlias="$box_instance_id" "root@$box_public_ip" "$@"
 }
 
+# A subshell, so that 'no running box' (a die) while the instance is still
+# coming up is one more try and not the end of 'up'.
 wait_for_ssh() {
   local _
   for _ in $(seq 1 60); do
-    if ssh_box true 2>/dev/null; then
+    if (ssh_box true) 2>/dev/null; then
       return 0
     fi
     sleep 5
@@ -329,17 +372,21 @@ wait_for_ssh() {
 forget_host_key() {
   local instance_id=$1 kept_lines_file
   [[ -f $known_hosts_file ]] || return 0
+  awk -v instance_id="$instance_id" '$1 == instance_id { found = 1 } END { exit !found }' "$known_hosts_file" ||
+    return 0
+  if is_dry_run; then
+    log_dry_run "remove the host key lines of $instance_id from $known_hosts_file"
+    return 0
+  fi
   kept_lines_file=$(mktemp)
   awk -v instance_id="$instance_id" '$1 != instance_id' "$known_hosts_file" >"$kept_lines_file"
-  if ! cmp -s "$kept_lines_file" "$known_hosts_file"; then
-    cat "$kept_lines_file" >"$known_hosts_file"
-  fi
+  cat "$kept_lines_file" >"$known_hosts_file"
   rm -f "$kept_lines_file"
 }
 
 # ---- commands --------------------------------------------------------------
 
-# Prints the id of the new instance.
+# Prints the id of the new instance (nothing in a dry run).
 launch_box() {
   local security_group_id=$1 ami_id=$2 user_data_script
   # Safety net against forgetting the box (D18): the OS powers off after the
@@ -353,7 +400,7 @@ launch_box() {
     credit_options=(--credit-specification CpuCredits=standard)
   fi
 
-  aws ec2 run-instances \
+  perform aws ec2 run-instances \
     --image-id "$ami_id" --instance-type "$instance_type" --key-name "$key_pair_name" \
     --security-group-ids "$security_group_id" \
     --instance-initiated-shutdown-behavior terminate \
@@ -377,7 +424,15 @@ cmd_up() {
     die "key pair $key_pair_name not found in $resolved_region"
 
   open_ssh
-  instance_id=$(launch_box "$security_group_id" "$ami_id")
+  # No box, no open port: ssh is closed again if the launch is refused.
+  instance_id=$(launch_box "$security_group_id" "$ami_id") || {
+    close_ssh
+    die "no box was launched; ssh is closed again"
+  }
+  if is_dry_run; then
+    log_dry_run "wait until the instance runs and answers on ssh"
+    return 0
+  fi
   echo "launched $instance_id ($instance_type, $ami_id); terminates itself after $lifetime_minutes minutes"
 
   aws ec2 wait instance-running --instance-ids "$instance_id"
@@ -393,7 +448,8 @@ cmd_status() {
 }
 
 cmd_ssh() {
-  open_ssh # the public IP may have changed since 'up'
+  find_running_box # without a box there is nothing to open ssh for
+  open_ssh         # the public IP may have changed since 'up'
   ssh_box "$@"
 }
 
@@ -412,16 +468,18 @@ working_tree_files() {
 
 send_working_tree() (
   cd "$repo_root_dir"
+  if is_dry_run; then
+    find_running_box
+    log_dry_run "copy $(working_tree_files | tr -cd '\0' | wc -c | tr -d '[:space:]') files of the working tree to root@$box_public_ip"
+    return 0
+  fi
   working_tree_files | COPYFILE_DISABLE=1 tar --null -T - -cf - |
     ssh_box 'rm -rf dotfiles && mkdir dotfiles && tar -C dotfiles -xf -'
 )
 
-# What "the default config" is so far: the checks CI runs, on the box (D26).
-# Applying home-manager/NixOS modules joins here once the first tool exists.
-cmd_apply() {
-  open_ssh
-  send_working_tree
-  ssh_box bash -se <<'EOF'
+# The script run on the box by apply, for its bash.
+remote_check_script() {
+  cat <<'EOF'
 cd dotfiles
 export NIX_CONFIG='experimental-features = nix-command flakes'
 nix flake check --all-systems --print-build-logs
@@ -429,14 +487,28 @@ nix eval --json --apply 'f: f { }' .#lib.mkOptions
 EOF
 }
 
+# What "the default config" is so far: the checks CI runs, on the box (D26).
+# Applying home-manager/NixOS modules joins here once the first tool exists.
+cmd_apply() {
+  find_running_box # without a box there is nothing to open ssh for
+  open_ssh
+  send_working_tree
+  if is_dry_run; then
+    log_dry_run "run these checks on the box, with bash -se:"
+    remote_check_script | sed 's/^/  /' >&2
+  else
+    remote_check_script | ssh_box bash -se
+  fi
+}
+
 cmd_down() {
   local live_box_ids_text live_box_ids instance_id
   live_box_ids_text=$(box_ids)
   read -ra live_box_ids <<<"$live_box_ids_text"
   if [[ ${#live_box_ids[@]} -gt 0 ]]; then
-    aws ec2 terminate-instances --instance-ids "${live_box_ids[@]}" >/dev/null
-    aws ec2 wait instance-terminated --instance-ids "${live_box_ids[@]}"
-    echo "terminated ${live_box_ids[*]}"
+    perform aws ec2 terminate-instances --instance-ids "${live_box_ids[@]}" >/dev/null
+    perform aws ec2 wait instance-terminated --instance-ids "${live_box_ids[@]}"
+    is_dry_run || echo "terminated ${live_box_ids[*]}"
     for instance_id in "${live_box_ids[@]}"; do forget_host_key "$instance_id"; done
   else
     echo "no box"
@@ -462,6 +534,7 @@ cmd_lint() {
 }
 
 main() {
+  check_dry_run_setting
   case ${1:-} in
     -h | --help | help | '') usage ;;
     lint)
@@ -471,6 +544,7 @@ main() {
     up | status | ssh | apply | down)
       local subcommand=$1
       shift
+      [[ $subcommand == ssh || $# -eq 0 ]] || die "'$subcommand' takes no arguments (see --help)"
       configure
       "cmd_$subcommand" "$@"
       ;;
