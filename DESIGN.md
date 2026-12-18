@@ -575,13 +575,16 @@ Therefore:
 4. Pilot: neovim (D15), as its own sub-flake with the config copied from the
    old working tree (D33-D39). Done when CI is green on all three OSes with the
    `neovim` option turned on in an example override, and the EC2 box applies
-   the example options (D39). **Implemented and checked locally** (flake checks
+   the example options (D39). **Implemented.** Checked locally: flake checks
    of every system, `bootstrap/tests/unix.test.sh`, `tools/tests/ec2.test.sh`,
-   the start of both profiles on macOS, `bootstrap/windows.ps1` and
-   `start.ps1` under PowerShell 7 on macOS as a dry run and a start); **not
-   yet seen**: CI on GitHub (the macOS and Windows non-nix jobs install
-   with Homebrew and scoop, the Windows junction and Windows PowerShell 5.1
-   were not run), and the EC2 box.
+   the start of both profiles on macOS, `bootstrap/windows.ps1` and `start.ps1`
+   under PowerShell 7 on macOS. **CI is green** on all four jobs (linux, macos,
+   macos-no-nix, windows), including the Homebrew and scoop installs, the
+   Windows junction and Windows PowerShell 5.1; the first run found that
+   `brew` in the install loop of `bootstrap_nvim` read the rest of the tool
+   list from standard input (only the first missing tool was installed), fixed
+   with a test. **Not yet done:** the EC2 box.
+
 5. Only then, tool by tool: keyboard, pi (own sub-flake), home-manager
    modules, nixos, tiling specs.
 
@@ -590,5 +593,5 @@ Therefore:
 - Licence of this repository (the old Neovim repo had one that was not copied, D33).
 - Whether core should install all 28 parsers in the background (as now) or a
   smaller list.
-- Windows: the junction, scoop's package names and Windows PowerShell 5.1 are
-  checked only by CI (D38).
+- Windows: `mdformat` and `nixpkgs-fmt` have no scoop package, so they stay
+  missing there (D36).
