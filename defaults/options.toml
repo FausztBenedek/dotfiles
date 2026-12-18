@@ -2,5 +2,12 @@
 # Restricted TOML: [section] headers and one-line `key = value` entries only
 # (value: true | false | "string" | number), `#` comments.
 #
-# A machine enables what it needs in its own local file, outside this repo.
-# No options exist yet; tools are added one by one.
+# A machine enables what it needs in its local file, outside this repo
+# (~/.config/dotfiles-local/options.toml, see tools/example-configs/).
+
+[neovim]
+enable = false
+# Checkout to link ~/.config/nvim to, so that the config stays editable.
+# Empty: the nix modules use a read-only copy of configs/nvim from the store.
+# The path is machine specific, so it belongs in the local file.
+config_dir = ""

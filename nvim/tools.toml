@@ -1,0 +1,229 @@
+# Programs the Neovim config runs, one section per tool. Read by nix
+# (builtins.fromTOML), by bootstrap/unix.sh and by bootstrap/windows.ps1.
+# Restricted TOML (D22): [section] headers, one-line `key = value` entries,
+# whole-line `#` comments, no dotted names.
+#
+# Keys of a section:
+#   profile    "core" (installed everywhere) or "full" (nix only: language
+#              servers, debug adapters, completion, Java; see DESIGN.md)
+#   exe        program(s) the bootstrap looks for on PATH, separated by spaces;
+#              any one of them is enough. Default: the section name
+#   nix        nixpkgs attribute
+#   brew       Homebrew formula
+#   scoop      scoop package
+#   npm        npm package, used when the manager has no package of its own
+#   only       "linux": the tool is installed on Linux only
+#   check_only true: the bootstrap checks for the tool and says what is
+#              missing, but does not install it
+#
+# A manager key that is missing means: no package there. The bootstrap says so
+# and carries on. Only git and the tree-sitter chain (tree-sitter, a C
+# compiler, curl, tar) are hard requirements.
+
+# ---- core: the editor ----------------------------------------------------
+# Not in the nix packages, which bring their own. Needs to be 0.12 or newer.
+
+[neovim]
+profile = "core"
+exe = "nvim"
+brew = "neovim"
+scoop = "neovim"
+
+# ---- core: search -------------------------------------------------------
+
+[ripgrep]
+profile = "core"
+exe = "rg"
+nix = "ripgrep"
+brew = "ripgrep"
+scoop = "ripgrep"
+
+[fd]
+profile = "core"
+nix = "fd"
+brew = "fd"
+scoop = "fd"
+
+# ---- core: git, and what lazy.nvim needs to clone plugins ----------------
+
+[git]
+profile = "core"
+check_only = true
+nix = "git"
+brew = "git"
+scoop = "git"
+
+# ---- core: tree-sitter parsers (nvim-treesitter, main branch) ------------
+# The CLI must be 0.26.1 or newer and come from a package manager, not npm.
+
+[tree-sitter]
+profile = "core"
+nix = "tree-sitter"
+brew = "tree-sitter-cli"
+scoop = "tree-sitter"
+
+# macOS: Xcode command line tools
+[c-compiler]
+profile = "core"
+exe = "cc gcc clang cl zig"
+scoop = "gcc"
+
+[curl]
+profile = "core"
+check_only = true
+
+[tar]
+profile = "core"
+check_only = true
+
+# ---- core: formatters called by lua/ide/formatter-setup.lua --------------
+
+# xmllint (xml, svg). macOS ships its own.
+[libxml2]
+profile = "core"
+exe = "xmllint"
+nix = "libxml2"
+scoop = "libxml2"
+
+[fixjson]
+profile = "core"
+nix = "fixjson"
+npm = "fixjson"
+
+[prettier]
+profile = "core"
+nix = "prettier"
+brew = "prettier"
+npm = "prettier"
+
+[stylua]
+profile = "core"
+nix = "stylua"
+brew = "stylua"
+scoop = "stylua"
+
+[shfmt]
+profile = "core"
+nix = "shfmt"
+brew = "shfmt"
+scoop = "shfmt"
+
+[taplo]
+profile = "core"
+nix = "taplo"
+brew = "taplo"
+scoop = "taplo"
+
+[mdformat]
+profile = "core"
+nix = "mdformat"
+brew = "mdformat"
+
+[ruff]
+profile = "core"
+nix = "ruff"
+brew = "ruff"
+scoop = "ruff"
+
+[nixpkgs-fmt]
+profile = "core"
+nix = "nixpkgs-fmt"
+
+[typstyle]
+profile = "core"
+nix = "typstyle"
+brew = "typstyle"
+scoop = "typstyle"
+
+# ---- core: runtimes ------------------------------------------------------
+
+# URL encode and decode maps in init.lua
+[python3]
+profile = "core"
+brew = "python"
+scoop = "python"
+
+# npm for the packages above; the full profile also runs markdown-preview with it
+[nodejs]
+profile = "core"
+exe = "npm"
+nix = "nodejs"
+brew = "node"
+scoop = "nodejs"
+
+# ---- full: nix only ------------------------------------------------------
+
+[basedpyright]
+profile = "full"
+nix = "basedpyright"
+
+[lua-language-server]
+profile = "full"
+nix = "lua-language-server"
+
+[nixd]
+profile = "full"
+nix = "nixd"
+
+[nil]
+profile = "full"
+nix = "nil"
+
+[bash-language-server]
+profile = "full"
+nix = "bash-language-server"
+
+[typescript-language-server]
+profile = "full"
+nix = "typescript-language-server"
+
+[terraform-ls]
+profile = "full"
+nix = "terraform-ls"
+
+[astro-language-server]
+profile = "full"
+nix = "astro-language-server"
+
+# HTML, CSS, JSON and ESLint language servers
+[vscode-langservers-extracted]
+profile = "full"
+nix = "vscode-langservers-extracted"
+
+[tailwindcss-language-server]
+profile = "full"
+nix = "tailwindcss-language-server"
+
+[yaml-language-server]
+profile = "full"
+nix = "yaml-language-server"
+
+# clangd
+[clang-tools]
+profile = "full"
+nix = "clang-tools"
+
+[tinymist]
+profile = "full"
+nix = "tinymist"
+
+[typst]
+profile = "full"
+nix = "typst"
+
+[google-java-format]
+profile = "full"
+nix = "google-java-format"
+
+# lldb-dap. On macOS it comes from the Xcode command line tools (found with
+# xcrun in lua/ide/dap-setup.lua): nixpkgs' lldb has no codesigned debugserver
+# there and would shadow the working one on PATH.
+[lldb]
+profile = "full"
+only = "linux"
+nix = "lldb"
+
+# Unused by the config today; kept from the old setup.
+[fzf]
+profile = "full"
+nix = "fzf"

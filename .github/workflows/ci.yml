@@ -18,7 +18,7 @@ jobs:
   linux:
     name: linux
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -33,6 +33,15 @@ jobs:
       - name: Evaluate default options
         run: |
           nix eval --json --apply 'f: f { }' .#lib.mkOptions
+
+      # Starts the standalone package the way a first start goes (plugins are
+      # cloned, no error may show, the second start prints nothing) and checks
+      # the parsers, in a scratch directory. Needs the network, so it cannot be
+      # a check of the flake; the stylua check of configs/nvim is one.
+      - name: Start Neovim (nix package)
+        run: |
+          nix build .#default --out-link result-nvim
+          NVIM="$PWD/result-nvim/bin/nvim" nvim/tests/start.sh full
 
       # Creates the local config from the examples, leaves an edited one alone,
       # works when run and when sourced, and changes nothing in a dry run
@@ -55,7 +64,7 @@ jobs:
   macos:
     name: macos
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -71,17 +80,44 @@ jobs:
         run: |
           nix eval --json --apply 'f: f { }' .#lib.mkOptions
 
+      - name: Start Neovim (nix package)
+        run: |
+          nix build .#default --out-link result-nvim
+          NVIM="$PWD/result-nvim/bin/nvim" nvim/tests/start.sh full
+
       # The same as on Linux, and it also sources the script into zsh, the
       # default shell here.
       - name: Test bootstrap/unix.sh
         run: bootstrap/tests/unix.test.sh
 
+  # macOS without nix: what a machine gets from bootstrap/unix.sh, the core
+  # profile. Homebrew installs the tools, ~/.config/nvim is linked to the
+  # checkout, then Neovim is started for real.
+  macos-no-nix:
+    name: macos-no-nix
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bootstrap Neovim
+        run: bootstrap/unix.sh nvim
+
+      - name: Start Neovim (core profile)
+        run: nvim/tests/start.sh core
+
   # No nix on Windows: read the same defaults file with the restricted-TOML
-  # reader, under both PowerShell flavours the bootstrap has to support.
+  # reader, under both PowerShell flavours the bootstrap has to support, and
+  # bootstrap Neovim (core profile).
   windows:
     name: windows
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -94,3 +130,23 @@ jobs:
       - name: Read defaults (PowerShell 7)
         shell: pwsh
         run: ./tools/check-defaults.ps1
+
+      # scoop is not on the runner image. The runner is elevated, which the
+      # installer refuses without -RunAsAdmin; a user machine needs neither.
+      - name: Install scoop
+        shell: pwsh
+        run: |
+          Invoke-RestMethod -Uri https://get.scoop.sh -OutFile install-scoop.ps1
+          ./install-scoop.ps1 -RunAsAdmin
+          Remove-Item install-scoop.ps1
+          "$env:USERPROFILE\scoop\shims" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      # The tools of the core profile through scoop, and a junction from
+      # %LOCALAPPDATA%\nvim to the checkout.
+      - name: Bootstrap Neovim (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./bootstrap/windows.ps1 -Tool nvim
+
+      - name: Start Neovim (core profile)
+        shell: pwsh
+        run: ./nvim/tests/start.ps1

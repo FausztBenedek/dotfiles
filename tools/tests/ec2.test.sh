@@ -861,6 +861,29 @@ test_apply_for_real_sends_the_working_tree_and_runs_the_checks() {
   assert_contains "$(cat "$stub_state_dir/ssh.stdin.2")" "nix eval --json --apply 'f: f { }' .#lib.mkOptions" "the evaluation of the default options"
 }
 
+test_apply_sends_nothing_of_the_local_files_only_the_working_tree() {
+  setup_sandbox
+  make_repo_copy
+  add_box
+  printf '[neovim]\nenable = true\n' >"$DOTFILES_LOCAL_DIR/options.toml"
+  run_ec2_dry_run apply
+  assert_not_contains "$captured_stderr" "options.toml" "a dry run does not announce the local options"
+  run_ec2_real apply
+  assert_status 0 "$captured_status" "apply"
+  assert_equals "" "$(ls "$stub_state_dir" | grep -c 'ssh.stdin.3' | sed 's/^0$//')" "only the tree and the checks were sent"
+  assert_not_contains "$(cat "$stub_state_dir"/ssh.stdin.* 2>/dev/null | tr -d '\0')" "enable = true" "the local file is in none of what was sent"
+}
+
+test_apply_runs_the_modules_of_the_example_options_on_the_box() {
+  setup_sandbox
+  make_repo_copy
+  add_box
+  run_ec2_dry_run apply
+  assert_contains "$captured_stderr" "nvim/tests/start.sh full" "the start of Neovim is among the checks"
+  assert_contains "$captured_stderr" "homeConfigurations.test.activationPackage" "home-manager is activated"
+  assert_contains "$captured_stderr" "nixosConfigurations.test.config.environment.systemPath" "the NixOS module is built"
+}
+
 # ---- down ------------------------------------------------------------------
 
 test_dry_run_down_says_what_it_would_remove() {

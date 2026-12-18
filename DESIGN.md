@@ -157,6 +157,7 @@ for your answer), **Open** (question).
     (~35 s), then no instance, no volume, no inbound rule left. Total cost of
     the tests: a few cents.
   - Not done yet: `up --headed` (needs the i3 config, D24) and spot instances.
+  - Activation of modules joined `apply` with the first tool (D39).
 - D28. Which AWS account `tools/ec2.sh` may act in, and what stays out of the
   repo. The profile is selected by the user before every run (`AWS_PROFILE`,
   set by the `awsprofile` function); the script refuses to run without it. The
@@ -295,6 +296,130 @@ for your answer), **Open** (question).
   The "launched" line above it names the region the box is in (the one the
   script resolved, D29), as the box is only to be found there.
 
+### Pilot: Neovim (D15, P6 step 4)
+
+- D33. Layout and wiring ("copy first, refactor later", answers of the
+  Neovim round). `configs/nvim/` is the native Lua config, copied from the old
+  working tree (D10) with only the changes delivery needs: gating by profile,
+  guards for the nix-only environment variables, the treesitter bootstrap, the
+  lockfile place (D35), and `treesitter-languages.json` (the list of languages,
+  so nix and Lua share one; it was a Lua table). Dropped on the way: the
+  node2nix `node-packages/`, `nvim-pack-lock.json`, agent settings, the dev
+  wrapper with a path of the old machine, `install.sh`, `LICENSE` (a licence is
+  decided separately) and the compiled spell files (9.6 MB: unreferenced,
+  downloaded by Neovim on demand, with licences of their own). Two files
+  were not `stylua`-clean in the old repo; they were formatted (whitespace
+  only), so CI can check the style. `rg-ignore` is copied but no Lua code
+  refers to it (its comment is stale). Nothing else was cleaned up.
+  `nvim/` is a sub-flake (D16) with `package.nix` (a function of `pkgs`, used
+  by the sub-flake, which has its own nixpkgs pin and lock) and
+  `palantir-java-format.nix`. **Spike result:** a flake in a subdirectory may
+  read `../configs/nvim` (checked with `git+file://...?dir=nvim` and
+  `path:...?dir=nvim`), and a root input `nvim.url = "path:./nvim"` with
+  `inputs.nixpkgs.follows` works with `../` too and puts no hash in
+  `flake.lock`; so the root flake takes the sub-flake as an input, with one
+  nixpkgs.
+- D34. Packages and modules. `packages.<system>.default` is the standalone
+  package: the tools on PATH, the nix-managed plugins (nvim-treesitter with
+  all parsers, blink.cmp, markdown-preview) through environment variables,
+  `DOTFILES_NVIM_PROFILE=full`, and `XDG_CONFIG_HOME` pointing at a store copy
+  of `configs/nvim`: the one place an immutable copy is unavoidable, as a
+  remote box has no checkout (`nix run` of the README, the NixOS module).
+  `packages.<system>.nvim` is the plain wrapper without the config: the
+  home-manager module installs it and links `~/.config/nvim` to
+  `config_dir`, a checkout of the machine, with `mkOutOfStoreSymlink`, so the
+  config stays editable ("not an immutable config"); empty `config_dir` links
+  the store copy. The NixOS module installs the standalone package
+  system-wide. Options in `defaults/options.toml`: `[neovim] enable = false`
+  and `config_dir = ""`, mapped to `dotfiles.neovim.enable` and
+  `dotfiles.neovim.configDir` (`lib.settingsFromOptions`). Outputs:
+  `homeModules.default`, `nixosModules.default`, and for tests
+  `homeConfigurations.test` and `nixosConfigurations.test` (generic names, D14;
+  the first is for `root` on Linux, the user of the test box). Their options
+  are those of `tools/example-configs/options.example.toml`, never a local
+  file. Checks on every system: both packages, `home-test`, `home-test-linked`;
+  on `x86_64-linux` only (platform independent): `stylua` and `nixos-test`
+  (the NixOS configuration is evaluated completely, not built).
+- D35. Profiles. **core** (no nix): the options and keymaps, the lazy plugins
+  that need no server (oil, mini.pick, git, formatters, overseer, pi-nvim,
+  theme, ...) **and tree-sitter**: without `TREESITTER_PARSERS`, lazy installs
+  nvim-treesitter (`main` branch, `build = ":TSUpdate"`) and the config
+  installs the same languages in the background; the `FileType` autocmd starts
+  highlighting and folding only for a parser that loads (also with nix), so a
+  missing compiler or parser is no error. **full** (the nix packages) adds LSP,
+  blink.cmp, DAP, neotest, markdown preview and Java/Kotlin
+  (`intellij-lsp.nvim`). Neovim older than 0.12 gets a warning and an
+  unconfigured editor (the config uses `vim.lsp.config`, `diffopt` `inline:word`
+  and nvim-treesitter `main` needs 0.12). Neovim-only options are in
+  `configs/nvim/lua/dotfiles/options.lua`, outside D13's "everything off":
+  `java = true` and `hungarian_keys = true`, overridable in
+  `~/.config/dotfiles-local/nvim.lua` (a Lua table, D5, D12), the profile
+  only comes from the environment. Each profile has its own lockfile
+  (`lazy-lock.json`, `lazy-lock-core.json`), because lazy drops the plugins a
+  profile does not use from its lockfile; a config in a read-only place (the
+  store copy) seeds the lockfile into the state directory once, which was
+  checked to fail otherwise ("Permission denied" while installing plugins).
+- D36. `nvim/tools.toml`: the tools of the config in restricted TOML (D22), one
+  section per tool, read by nix (`fromTOML`), `bootstrap/unix.sh` (awk) and
+  `bootstrap/windows.ps1`. Keys: `profile` (`core` everywhere, `full` nix
+  only), `exe`, `nix`, `brew`, `scoop`, `npm` (when the manager has no
+  package), `only = "linux"`, `check_only` (never installed, only checked).
+  **Core:** ripgrep and fd (mini.pick), git, the tree-sitter chain
+  (tree-sitter CLI 0.26.1 or newer, from a package manager, not npm; a C
+  compiler; curl; tar), every non-LSP formatter the config calls (xmllint,
+  fixjson, prettier, stylua, shfmt, taplo, mdformat, ruff, nixpkgs-fmt,
+  typstyle), python3 (URL maps), nodejs (npm, for `fixjson` and `prettier`
+  where there is no package), and Neovim itself. **Full only:** the language
+  servers, typst, google-java-format, lldb (Linux), fzf (unused by the config,
+  kept), and kept explicit in `nvim/package.nix`: palantir-java-format (own
+  derivation), the debugpy Python, blink.cmp. Checked against Homebrew and the
+  scoop buckets: no brew package for `fixjson` and `nixpkgs-fmt`; none in scoop
+  for `prettier`, `fixjson`, `mdformat`, `nixpkgs-fmt`; brew's `libxml2` is
+  keg-only (macOS has its own `xmllint`); the brew CLI is `tree-sitter-cli`.
+  A tool without a package for a manager is reported ("not installed (no
+  package)") and the run goes on; only git, curl, tar, the compiler, the
+  tree-sitter CLI and Neovim (0.12) are hard requirements: the bootstrap says how
+  to fix each and fails.
+- D37. Bootstraps. `bootstrap/unix.sh` gets `bootstrap_nvim`,
+  `bootstrap_options` (the local `options.toml` from
+  `tools/example-configs/options.example.toml`, D30) and calls both from
+  `bootstrap_all`. `bootstrap_nvim` installs the missing core tools with
+  Homebrew (macOS only; on Linux it only checks and links), npm after node,
+  checks the requirements and links `~/.config/nvim` (or `$XDG_CONFIG_HOME/nvim`)
+  to `configs/nvim`; something else at that place is reported and never
+  replaced. `bootstrap/windows.ps1` (new; Windows PowerShell 5.1 and 7, user
+  level, scoop must exist) does the same, with a junction (no administrator
+  rights) and a copy where a junction fails, and shares the TOML reader with
+  `tools/check-defaults.ps1` (`tools/Read-RestrictedToml.ps1`). Both honour
+  `DRY_RUN_DOTFILES` (D31). The tests of `unix.sh` now run with a PATH of their
+  own (links to basic tools, and stand-ins for everything the Neovim bootstrap
+  looks for or runs, `brew` and `npm` included), so the machine's tools and
+  Homebrew are never touched; 18 tests for Neovim and the options file.
+- D38. CI (D26 extended; generic names, D14, platform rule of `AGENTS.md`).
+  `linux`: also starts the nix package; `macos`: also starts the nix package;
+  `macos-no-nix` (new): `bootstrap/unix.sh nvim`, then the core start;
+  `windows`: installs scoop, `bootstrap/windows.ps1 -Tool nvim` under Windows
+  PowerShell 5.1, then `nvim/tests/start.ps1` under PowerShell 7. The start tests
+  (`nvim/tests/start.sh`, `.ps1`, `check.lua`) run in a scratch home: first start
+  (plugins are cloned, no Lua error), the parsers of a subset (json xml yaml
+  toml markdown markdown_inline bash lua) installed synchronously for core,
+  second start (silent with full, no error with core: the other parsers
+  install in the background), the profile and the parsers load, highlighting
+  starts for json, a file without parser opens quietly, and for core every tool
+  that has a package is on PATH. Java is off in them (the plugin downloads a
+  server of hundreds of MB at startup). They need the network, so they are
+  CI steps after the flake check, not flake checks. Neovim end-to-end tests
+  are later work in `nvim/`.
+- D39. `ec2.sh apply` ("do not send local options" answer): sends only the
+  working tree. Nothing from the local directory (D12) goes to the box; the
+  flake's test configurations use the example options (D34). On the box it
+  runs the flake checks, and because the example enables Neovim: the start of
+  the standalone package (`nvim/tests/start.sh full`), the activation of
+  `homeConfigurations.test` (for `root`), and a build of the system path of
+  `nixosConfigurations.test`. The box runs the AMI's own system, which is not
+  switched to a configuration of this flake (not practical); the module is
+  built, not activated.
+
 ## Current plan (proposals, adjusted to answers)
 
 ### P1. Layout
@@ -306,7 +431,7 @@ dotfiles/
   configs/<tool>/        # native config files, incl. generated ones (empty at first, D15)
   specs/window-manager.md  # markdown spec(s) for agent-generated configs (D6, D24)
   nix/                   # flake pieces: options, modules, checks
-  nvim/                  # pilot (D15); sub-flake (D16)
+  nvim/                  # pilot (D15); sub-flake (D16): package.nix, tools.toml, tests/
   pi/                    # sub-flake (D16), later
   bootstrap/
     unix.sh              # macOS/Linux without nix
@@ -321,7 +446,7 @@ dotfiles/
 ```
 
 Nix modules point at `configs/<tool>`; `bootstrap/*` symlinks the same folder
-on machines without nix. One native config, two delivery mechanisms.
+on machines without nix (D33-D37). One native config, two delivery mechanisms.
 
 ### P2. Local override mechanism (implements D12/D13)
 
@@ -448,12 +573,22 @@ Therefore:
    budget alarm was already in place (D21). Not seen from CI, by design (P4);
    CI only lints the example configs.
 4. Pilot: neovim (D15), as its own sub-flake with the config copied from the
-   old working tree. Done when CI is green on all three OSes with the
+   old working tree (D33-D39). Done when CI is green on all three OSes with the
    `neovim` option turned on in an example override, and the EC2 box applies
-   it from the local override.
+   the example options (D39). **Implemented and checked locally** (flake checks
+   of every system, `bootstrap/tests/unix.test.sh`, `tools/tests/ec2.test.sh`,
+   the start of both profiles on macOS, `bootstrap/windows.ps1` and
+   `start.ps1` under PowerShell 7 on macOS as a dry run and a start); **not
+   yet seen**: CI on GitHub (the macOS and Windows non-nix jobs install
+   with Homebrew and scoop, the Windows junction and Windows PowerShell 5.1
+   were not run), and the EC2 box.
 5. Only then, tool by tool: keyboard, pi (own sub-flake), home-manager
    modules, nixos, tiling specs.
 
 ## Open questions
 
-None.
+- Licence of this repository (the old Neovim repo had one that was not copied, D33).
+- Whether core should install all 28 parsers in the background (as now) or a
+  smaller list.
+- Windows: the junction, scoop's package names and Windows PowerShell 5.1 are
+  checked only by CI (D38).

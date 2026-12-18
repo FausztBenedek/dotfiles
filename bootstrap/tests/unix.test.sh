@@ -20,30 +20,112 @@ repo_root_dir=$(cd "$tests_dir/../.." && pwd)
 # shellcheck source=../../tests/lib.sh
 source "$repo_root_dir/tests/lib.sh"
 
+# The PATH of the machine, before a test replaces it.
+readonly original_path=$PATH
 readonly example_config_file=$repo_root_dir/tools/example-configs/ec2.example.toml
+readonly options_example_file=$repo_root_dir/tools/example-configs/options.example.toml
 
 # ---- the sandbox of a test -------------------------------------------------
 
-# Gives the test its own home and local config directory (not created yet).
-# Sets sandbox_dir (everything the script may write to), local_config_dir,
-# local_config_file and bootstrap_script.
+# Gives the test its own home and local config directory (not created yet), and
+# a PATH of its own, see make_stub_path. Sets sandbox_dir (everything the script
+# may write to), local_config_dir, local_config_file, stub_log_file and
+# bootstrap_script.
 setup_sandbox() {
   sandbox_dir=$scratch_dir/world
   mkdir -p "$sandbox_dir/home"
-  unset DRY_RUN_DOTFILES CDPATH
+  unset DRY_RUN_DOTFILES CDPATH XDG_CONFIG_HOME STUB_UNAME STUB_BREW_FAILS
   export HOME=$sandbox_dir/home
   export DOTFILES_LOCAL_DIR=$sandbox_dir/local
   local_config_dir=$DOTFILES_LOCAL_DIR
   local_config_file=$local_config_dir/ec2.toml
   bootstrap_script=$repo_root_dir/bootstrap/unix.sh
+  # Outside the sandbox, so that a stub that logs does not change a snapshot of it.
+  stub_log_file=$scratch_dir/stub.log
+  : >"$stub_log_file"
+  export STUB_LOG_FILE=$stub_log_file
+  make_stub_path "$sandbox_dir/bin"
+  export PATH=$sandbox_dir/bin
+}
+
+# Makes a directory that is the whole PATH of a test: the basic tools the script
+# and the tests use (links to the real ones), and stand-ins for everything the
+# Neovim bootstrap looks for or runs, so that the machine's own tools, and
+# Homebrew, are never seen or used. A tool is missing from a test by removing
+# its stand-in. The stand-ins:
+#   uname           says Darwin (STUB_UNAME=Linux for Linux)
+#   brew, npm       log what they were asked to $STUB_LOG_FILE, and "install" by
+#                   making a stand-in for what the package provides
+#                   (STUB_BREW_FAILS=1: brew install fails)
+#   tree-sitter, nvim  report versions 0.27.3 and 0.12.2
+#   every other tool of the core profile: succeed and do nothing
+make_stub_path() { # directory
+  local bin_dir=$1 utility utility_path tool_exe
+  mkdir -p "$bin_dir"
+  hash -r # a program found earlier may be one of the links of a previous call
+  for utility in bash zsh dash sh env awk sed cat mkdir ln readlink dirname basename rm cp mv tr sort head \
+    tail grep wc cksum find stat mktemp cmp diff touch chmod date sleep ls tee cut comm uniq; do
+    utility_path=$(PATH=$original_path command -v "$utility") || continue
+    ln -sf "$utility_path" "$bin_dir/$utility"
+  done
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" "${STUB_UNAME:-Darwin}"' >"$bin_dir/uname"
+  printf '%s\n' '#!/bin/sh' 'exit 0' >"$bin_dir/stub-tool"
+  printf '%s\n' '#!/bin/sh' 'echo "tree-sitter 0.27.3 (stub)"' >"$bin_dir/tree-sitter.template"
+  printf '%s\n' '#!/bin/sh' 'echo "NVIM v0.12.2"' >"$bin_dir/nvim.template"
+  cp "$bin_dir/tree-sitter.template" "$bin_dir/tree-sitter"
+  cp "$bin_dir/nvim.template" "$bin_dir/nvim"
+  # brew install X makes a stand-in for the program of X; npm for node.
+  cat >"$bin_dir/brew" <<'BREW'
+#!/bin/sh
+echo "brew $*" >>"$STUB_LOG_FILE"
+[ "$1" = install ] || exit 0
+[ -z "${STUB_BREW_FAILS:-}" ] || exit 1
+bin_dir=$(dirname "$0")
+for package in "$@"; do
+  case $package in
+    install) continue ;;
+    tree-sitter-cli) program=tree-sitter ;;
+    neovim) program=nvim ;;
+    node) program=npm ;;
+    *) program=$package ;;
+  esac
+  case $program in
+    tree-sitter | nvim | npm) cp "$bin_dir/$program.template" "$bin_dir/$program" ;;
+    *) cp "$bin_dir/stub-tool" "$bin_dir/$program" ;;
+  esac
+done
+BREW
+  cat >"$bin_dir/npm.template" <<'NPM'
+#!/bin/sh
+echo "npm $*" >>"$STUB_LOG_FILE"
+[ "$1" = install ] || exit 0
+bin_dir=$(dirname "$0")
+cp "$bin_dir/stub-tool" "$bin_dir/$3"
+NPM
+  cp "$bin_dir/npm.template" "$bin_dir/npm"
+  # Not "*": most of the directory is links to real programs.
+  chmod +x "$bin_dir/uname" "$bin_dir/stub-tool" "$bin_dir/tree-sitter" "$bin_dir/nvim" "$bin_dir/brew" \
+    "$bin_dir/tree-sitter.template" "$bin_dir/nvim.template" "$bin_dir/npm.template" "$bin_dir/npm"
+  # One stand-in for each program of the core profile (the first of the names).
+  while IFS=$'\t' read -r _ exe_names _; do
+    tool_exe=${exe_names%% *}
+    [[ -e $bin_dir/$tool_exe ]] || cp "$bin_dir/stub-tool" "$bin_dir/$tool_exe"
+  done < <(PATH=$original_path bash -c '. "$1"; _bootstrap_nvim_core_tools brew yes' _ "$repo_root_dir/bootstrap/unix.sh")
+}
+
+# Takes the stand-in of the tool $1 off the PATH of the test.
+remove_tool() { # program
+  rm -f "$sandbox_dir/bin/$1"
 }
 
 # Copies the script and the examples to $1 (a checkout of its own); with
-# --without-examples, leaves the examples out.
+# --without-examples, leaves the examples out. The Neovim config and its tool list are
+# there too, as the bootstrap of everything needs them.
 make_checkout_copy() { # directory [--without-examples]
-  mkdir -p "$1/bootstrap" "$1/tools/example-configs"
+  mkdir -p "$1/bootstrap" "$1/tools/example-configs" "$1/nvim" "$1/configs/nvim"
   cp "$repo_root_dir/bootstrap/unix.sh" "$1/bootstrap/unix.sh"
-  [[ ${2:-} == --without-examples ]] || cp "$example_config_file" "$1/tools/example-configs/"
+  cp "$repo_root_dir/nvim/tools.toml" "$1/nvim/tools.toml"
+  [[ ${2:-} == --without-examples ]] || cp "$example_config_file" "$options_example_file" "$1/tools/example-configs/"
 }
 
 # Runs the command in the arguments from the directory $1 (see run_captured).
@@ -234,7 +316,7 @@ test_running_it_again_changes_nothing() {
 
 test_a_file_that_was_edited_is_never_touched() {
   setup_sandbox
-  run_captured "$bootstrap_script" ec2
+  run_captured "$bootstrap_script" all
   echo '# edited' >>"$local_config_file"
   chmod 644 "$local_config_file"
   local files_before
@@ -287,7 +369,7 @@ test_no_arguments_all_and_ec2_are_the_same() {
     # shellcheck disable=SC2086 # no argument at all is meant for ''
     run_captured "$bootstrap_script" $tool_arguments
     assert_status 0 "$captured_status" "bootstrap '$tool_arguments'"
-    assert_equals "created: $local_config_file" "$captured_stdout" "bootstrap '$tool_arguments'"
+    assert_contains "$captured_stdout" "created: $local_config_file" "bootstrap '$tool_arguments'"
   done
 }
 
@@ -546,7 +628,7 @@ test_sourcing_twice_is_harmless() {
   for shell_name in bash zsh; do
     command -v "$shell_name" >/dev/null || { echo "skip $current_test_name: $shell_name is not installed"; continue; }
     rm -rf "$local_config_dir"
-    run_captured "$shell_name" -c '. "$1"; . "$1"; bootstrap_all; bootstrap_all' _ "$bootstrap_script"
+    run_captured "$shell_name" -c '. "$1"; . "$1"; bootstrap_ec2; bootstrap_ec2' _ "$bootstrap_script"
     assert_status 0 "$captured_status" "$shell_name sourcing twice"
     assert_equals "created: $local_config_file
 exists:  $local_config_file" "$captured_stdout" "$shell_name: created once, then exists"
@@ -578,6 +660,224 @@ test_it_runs_when_given_to_zsh_and_to_bash_directly() {
     run_captured "$shell_name" "$bootstrap_script" nonexistent
     assert_status 2 "$captured_status" "$shell_name script with an unknown tool"
   done
+}
+
+# ---- the options file ------------------------------------------------------
+
+test_options_creates_the_local_options_file_from_its_example() {
+  setup_sandbox
+  run_captured "$bootstrap_script" options
+  assert_status 0 "$captured_status" "options"
+  assert_equals "created: $local_config_dir/options.toml" "$captured_stdout" "reported"
+  assert_contains "$(cat "$local_config_dir/options.toml")" "[neovim]" "the example is in it"
+  assert_file_mode "$local_config_dir/options.toml" 600 "private"
+}
+
+# ---- neovim ----------------------------------------------------------------
+
+nvim_config_link=
+setup_nvim_sandbox() {
+  setup_sandbox
+  nvim_config_link=$HOME/.config/nvim
+}
+
+test_nvim_links_the_config_and_changes_nothing_else_when_the_tools_are_there() {
+  setup_nvim_sandbox
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "nvim"
+  assert_equals "$repo_root_dir/configs/nvim" "$(readlink "$nvim_config_link")" "the link"
+  assert_contains "$captured_stdout" "linked:  $nvim_config_link -> $repo_root_dir/configs/nvim" "reported"
+  assert_contains "$captured_stdout" "ok:      ripgrep" "a tool that is there"
+  assert_equals "" "$(grep -c . "$stub_log_file" | tr -d ' ' | sed 's/^0$//')" "neither brew nor npm was asked for anything"
+}
+
+test_nvim_run_again_changes_nothing() {
+  setup_nvim_sandbox
+  run_captured "$bootstrap_script" nvim
+  local files_before
+  files_before=$(snapshot_tree "$sandbox_dir")
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "second run"
+  assert_equals "$files_before" "$(snapshot_tree "$sandbox_dir")" "nothing changed"
+  assert_contains "$captured_stdout" "ok:      $nvim_config_link -> " "the link is reported as there"
+}
+
+test_nvim_never_replaces_what_is_at_the_place_of_the_link() {
+  setup_nvim_sandbox
+  mkdir -p "$nvim_config_link"
+  echo mine >"$nvim_config_link/init.lua"
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "a config that is somebody's own"
+  assert_contains "$captured_stdout" "exists:  $nvim_config_link" "said"
+  assert_equals "mine" "$(cat "$nvim_config_link/init.lua")" "untouched"
+  rm -rf "$nvim_config_link"
+  ln -s "$sandbox_dir/elsewhere" "$nvim_config_link"
+  run_captured "$bootstrap_script" nvim
+  assert_contains "$captured_stdout" "exists:  $nvim_config_link" "a link elsewhere, even a dangling one, is said too"
+  assert_equals "$sandbox_dir/elsewhere" "$(readlink "$nvim_config_link")" "and not replaced"
+}
+
+test_nvim_uses_xdg_config_home_when_set() {
+  setup_nvim_sandbox
+  export XDG_CONFIG_HOME=$sandbox_dir/xdg
+  run_captured "$bootstrap_script" nvim
+  assert_equals "$repo_root_dir/configs/nvim" "$(readlink "$sandbox_dir/xdg/nvim")" "the link"
+  assert_no_file "$HOME/.config" "nothing in the default place"
+}
+
+test_nvim_installs_missing_tools_with_brew_and_npm() {
+  setup_nvim_sandbox
+  remove_tool stylua
+  remove_tool fixjson
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "nvim"
+  assert_contains "$(cat "$stub_log_file")" "brew install stylua" "stylua with brew"
+  assert_contains "$(cat "$stub_log_file")" "npm install --global fixjson" "fixjson, which brew has not, with npm"
+  assert_contains "$captured_stdout" "installed: stylua" "reported"
+  assert_contains "$captured_stdout" "installed: fixjson (npm)" "reported"
+  assert_not_contains "$(cat "$stub_log_file")" "brew install fixjson" "not with brew"
+}
+
+test_nvim_uses_the_package_names_of_brew_not_the_tool_names() {
+  setup_nvim_sandbox
+  remove_tool tree-sitter
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "nvim"
+  assert_contains "$(cat "$stub_log_file")" "brew install tree-sitter-cli" "the CLI is tree-sitter-cli in brew"
+}
+
+test_nvim_installs_node_before_it_uses_npm() {
+  setup_nvim_sandbox
+  remove_tool npm
+  remove_tool fixjson
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "nvim"
+  assert_before "$(cat "$stub_log_file")" "brew install node" "npm install --global fixjson" "node comes first"
+}
+
+test_nvim_says_so_when_there_is_no_package_and_goes_on() {
+  setup_nvim_sandbox
+  remove_tool mdformat
+  remove_tool nixpkgs-fmt
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "a formatter without a package is no failure"
+  assert_contains "$captured_stdout" "not installed (no package): nixpkgs-fmt" "brew has no nixpkgs-fmt"
+  assert_contains "$captured_stdout" "installed: mdformat" "the others are installed"
+}
+
+test_nvim_fails_when_a_tool_is_missing_that_cannot_be_installed_by_it() {
+  local tool_name
+  for tool_name in git curl tar cc; do
+    # A sandbox of its own for each: a subshell, as the tests are.
+    (
+      setup_nvim_sandbox
+      remove_tool "$tool_name"
+      run_captured "$bootstrap_script" nvim
+      assert_status 1 "$captured_status" "$tool_name is missing"
+      case $tool_name in
+        cc) assert_contains "$captured_stderr" "missing: c-compiler; on macOS run: xcode-select --install" "the message for cc" ;;
+        *) assert_contains "$captured_stderr" "missing: $tool_name" "the message for $tool_name" ;;
+      esac
+      assert_equals "$repo_root_dir/configs/nvim" "$(readlink "$nvim_config_link")" "the config is linked all the same ($tool_name)"
+      assert_not_contains "$(cat "$stub_log_file")" "brew install $tool_name" "$tool_name is not installed by it"
+    )
+  done
+}
+
+test_nvim_fails_when_the_tools_are_too_old_to_build_parsers_or_run_the_config() {
+  setup_nvim_sandbox
+  printf '%s\n' '#!/bin/sh' 'echo "tree-sitter 0.25.9"' >"$sandbox_dir/bin/tree-sitter"
+  run_captured "$bootstrap_script" nvim
+  assert_status 1 "$captured_status" "tree-sitter 0.25.9"
+  assert_contains "$captured_stderr" "tree-sitter 0.25.9 is too old, 0.26.1 or newer is needed" "message"
+  printf '%s\n' '#!/bin/sh' 'echo "tree-sitter 0.26.1"' >"$sandbox_dir/bin/tree-sitter"
+  printf '%s\n' '#!/bin/sh' 'echo "NVIM v0.11.4"' >"$sandbox_dir/bin/nvim"
+  run_captured "$bootstrap_script" nvim
+  assert_status 1 "$captured_status" "Neovim 0.11.4"
+  assert_contains "$captured_stderr" "Neovim 0.11.4 is too old, 0.12 or newer is needed" "message"
+  assert_not_contains "$captured_stderr" "tree-sitter" "tree-sitter 0.26.1 is new enough"
+  printf '%s\n' '#!/bin/sh' 'echo "NVIM v0.13.0-dev+gabc"' >"$sandbox_dir/bin/nvim"
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "a nightly of 0.13 is new enough"
+}
+
+test_nvim_a_failing_brew_install_is_reported_and_the_requirements_decide() {
+  setup_nvim_sandbox
+  remove_tool stylua
+  remove_tool tree-sitter
+  run_captured env STUB_BREW_FAILS=1 "$bootstrap_script" nvim
+  assert_status 1 "$captured_status" "tree-sitter could not be installed"
+  assert_contains "$captured_stdout" "failed:  stylua (brew install stylua)" "reported"
+  assert_contains "$captured_stderr" "missing: tree-sitter" "the requirement"
+}
+
+test_nvim_without_brew_only_checks_and_links() {
+  setup_nvim_sandbox
+  remove_tool brew
+  remove_tool stylua
+  remove_tool fixjson
+  run_captured "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "a missing formatter is no failure"
+  assert_contains "$captured_stdout" "missing:  stylua (nothing here installs it)" "said"
+  assert_contains "$captured_stdout" "missing:  fixjson (nothing here installs it)" "also what npm could install"
+  assert_equals "" "$(sed -n '/^npm install/p' "$stub_log_file")" "npm was not used"
+  assert_file_exists "$nvim_config_link" "linked"
+  run_captured env STUB_UNAME=Linux "$bootstrap_script" nvim
+  assert_equals "" "$(sed -n '/^brew/p' "$stub_log_file")" "brew is not used on Linux, even where there is one"
+}
+
+test_nvim_leaves_out_what_is_for_the_full_profile_only() {
+  setup_nvim_sandbox
+  run_captured "$bootstrap_script" nvim
+  assert_not_contains "$captured_stdout" "basedpyright" "a language server"
+  assert_not_contains "$captured_stdout" "lldb" "a debug adapter"
+}
+
+test_nvim_dry_run_installs_and_links_nothing_and_says_so() {
+  setup_nvim_sandbox
+  remove_tool stylua
+  remove_tool fixjson
+  remove_tool tree-sitter
+  run_dry_run "$bootstrap_script" nvim
+  assert_status 0 "$captured_status" "dry run; tools that it would install are not missing"
+  assert_contains "$captured_stderr" "dry run: would run: brew install stylua" "brew"
+  assert_contains "$captured_stderr" "dry run: would run: npm install --global fixjson" "npm"
+  assert_contains "$captured_stderr" "dry run: would link $nvim_config_link to $repo_root_dir/configs/nvim" "the link"
+  assert_equals "" "$(sed -n '/install/p' "$stub_log_file")" "brew and npm were not asked to install"
+  assert_no_file "$nvim_config_link" "no link"
+}
+
+test_nvim_dry_run_still_fails_where_a_real_run_would() {
+  setup_nvim_sandbox
+  remove_tool git
+  run_dry_run "$bootstrap_script" nvim
+  assert_status 1 "$captured_status" "git cannot be installed by it"
+  assert_contains "$captured_stderr" "missing: git" "the message"
+}
+
+test_nvim_needs_the_tool_list_and_the_config() {
+  setup_nvim_sandbox
+  make_checkout_copy "$sandbox_dir/checkout"
+  rm "$sandbox_dir/checkout/nvim/tools.toml"
+  run_captured "$sandbox_dir/checkout/bootstrap/unix.sh" nvim
+  assert_status 1 "$captured_status" "no tool list"
+  rm -rf "$sandbox_dir/checkout/configs"
+  cp "$repo_root_dir/nvim/tools.toml" "$sandbox_dir/checkout/nvim/tools.toml"
+  run_captured "$sandbox_dir/checkout/bootstrap/unix.sh" nvim
+  assert_status 1 "$captured_status" "no config"
+  assert_contains "$captured_stderr" "no config at $sandbox_dir/checkout/configs/nvim" "the message"
+}
+
+test_nvim_reads_the_tool_list_of_the_core_profile_for_the_package_manager() {
+  setup_nvim_sandbox
+  run_captured bash -c '. "$1"; _bootstrap_nvim_core_tools brew no' _ "$bootstrap_script"
+  assert_contains "$captured_stdout" "tree-sitter	tree-sitter	tree-sitter-cli	-	-" "package of brew, no npm"
+  assert_contains "$captured_stdout" "fixjson	fixjson	-	fixjson	-" "npm instead of a package"
+  assert_contains "$captured_stdout" "c-compiler	cc gcc clang cl zig	-	-	-" "several programs, one is enough"
+  assert_contains "$captured_stdout" "git	git	git	-	true" "only checked"
+  assert_not_contains "$captured_stdout" "lldb" "not core"
+  run_captured bash -c '. "$1"; _bootstrap_nvim_core_tools none no' _ "$bootstrap_script"
+  assert_contains "$captured_stdout" "stylua	stylua	-	-	-" "no package without a package manager"
 }
 
 # ---- run -------------------------------------------------------------------

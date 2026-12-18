@@ -7,8 +7,9 @@
 #                                ssh command to log in with (to paste as it is)
 #   tools/ec2.sh status          show the box, if there is one
 #   tools/ec2.sh ssh [command]   shell (or one command) on the box
-#   tools/ec2.sh apply           copy the working tree to the box and run the
-#                                default-config checks there
+#   tools/ec2.sh apply           copy the working tree to the box; run the flake
+#                                checks there and, for the tools the example
+#                                options enable, their start and their modules
 #   tools/ec2.sh down            terminate the box and close ssh again
 #   tools/ec2.sh lint FILE...    check config files; needs no AWS access
 #
@@ -499,11 +500,30 @@ cd dotfiles
 export NIX_CONFIG='experimental-features = nix-command flakes'
 nix flake check --all-systems --print-build-logs
 nix eval --json --apply 'f: f { }' .#lib.mkOptions
+
+# What a tool's options enable is tried for real, as far as the box allows.
+if [ "$(nix eval --json .#lib.testOptions.neovim.enable)" = true ]; then
+  echo 'neovim: start of the standalone package'
+  neovim_package=$(nix build --no-link --print-out-paths .#default)
+  NVIM=$neovim_package/bin/nvim nvim/tests/start.sh full
+  echo 'neovim: home-manager activation (of the box'"'"'s root user)'
+  home_generation=$(nix build --no-link --print-out-paths .#homeConfigurations.test.activationPackage)
+  "$home_generation/activate"
+  test -e "$HOME/.config/nvim/init.lua"
+  # The box runs an AMI's system, not one of this flake: the NixOS module is
+  # built, not switched to.
+  echo 'neovim: NixOS module (system path only)'
+  system_path=$(nix build --no-link --print-out-paths .#nixosConfigurations.test.config.environment.systemPath)
+  test -x "$system_path/bin/nvim"
+fi
+echo 'all checks passed'
 EOF
 }
 
-# What "the default config" is so far: the checks CI runs, on the box (D26).
-# Applying home-manager/NixOS modules joins here once the first tool exists.
+# What "applying" is: the working tree goes to the box (nothing of this
+# machine's local files does, D12), the checks CI runs are run there (D26), and
+# so are the modules of the tools that tools/example-configs/options.example.toml
+# enables, which is what the flake's test configurations use.
 cmd_apply() {
   find_running_box # without a box there is nothing to open ssh for
   open_ssh
