@@ -826,7 +826,6 @@ test_dry_run_apply_says_what_it_would_send_and_run() {
   assert_contains "$captured_stderr" "dry run: would run: aws ec2 authorize-security-group-ingress" "the rule"
   assert_contains "$captured_stderr" "dry run: would copy 5 files of the working tree to root@$fake_box_ip" "the files: tracked and untracked, not ignored, not deleted"
   assert_contains "$captured_stderr" "nix flake check --all-systems" "the check on the box"
-  assert_contains "$captured_stderr" "nix eval --json --apply 'f: f { }' .#lib.mkOptions" "the evaluation on the box"
   assert_before "$captured_stderr" "authorize-security-group-ingress" "would copy" "the rule comes before the copy"
   assert_before "$captured_stderr" "would copy" "nix flake check" "the copy comes before the checks"
 }
@@ -853,12 +852,33 @@ test_apply_for_real_sends_the_working_tree_and_runs_the_checks() {
   assert_equals "22 $fake_own_ip/32" "$(cat "$stub_state_dir/inbound-rules")" "the rule of this IP"
   # ssh.calls is quoted for a shell, with a backslash before every space
   ssh_calls_text=$(cat "$stub_state_dir/ssh.calls")
-  assert_contains "${ssh_calls_text//\\/}" "rm -rf dotfiles && mkdir dotfiles && tar -C dotfiles -xf -" "the box is emptied and unpacked into"
+  assert_contains "${ssh_calls_text//\\/}" "rm -rf .config/dotfiles && mkdir -p .config/dotfiles && tar -C .config/dotfiles -xf -" "the box is emptied and unpacked into"
   assert_equals "$expected_working_tree_files" "$("$STUB_REAL_TAR" -tf "$stub_state_dir/ssh.stdin.1" | LC_ALL=C sort)" \
     "the archive has the tracked and untracked files, and neither ignored, deleted nor .git"
   assert_contains "$(cat "$stub_state_dir/ssh.calls")" "bash -se" "the checks run in bash on the box"
   assert_contains "$(cat "$stub_state_dir/ssh.stdin.2")" "nix flake check --all-systems --print-build-logs" "the flake check"
-  assert_contains "$(cat "$stub_state_dir/ssh.stdin.2")" "nix eval --json --apply 'f: f { }' .#lib.mkOptions" "the evaluation of the default options"
+}
+
+test_apply_sends_nothing_of_the_local_files_only_the_working_tree() {
+  setup_sandbox
+  make_repo_copy
+  add_box
+  printf '[neovim]\nenable = true\n' >"$DOTFILES_LOCAL_DIR/options.toml"
+  run_ec2_dry_run apply
+  assert_not_contains "$captured_stderr" "options.toml" "a dry run does not announce the local options"
+  run_ec2_real apply
+  assert_status 0 "$captured_status" "apply"
+  assert_equals "" "$(ls "$stub_state_dir" | grep -c 'ssh.stdin.3' | sed 's/^0$//')" "only the tree and the checks were sent"
+  assert_not_contains "$(cat "$stub_state_dir"/ssh.stdin.* 2>/dev/null | tr -d '\0')" "enable = true" "the local file is in none of what was sent"
+}
+
+test_apply_runs_the_modules_of_the_example_options_on_the_box() {
+  setup_sandbox
+  make_repo_copy
+  add_box
+  run_ec2_dry_run apply
+  assert_contains "$captured_stderr" "nvim/tests/start.sh full" "the start of Neovim is among the checks"
+  assert_contains "$captured_stderr" "checks.x86_64-linux.home-test" "home-manager is activated"
 }
 
 # ---- down ------------------------------------------------------------------
