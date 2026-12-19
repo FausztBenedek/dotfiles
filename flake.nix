@@ -60,8 +60,8 @@
         inherit (nvim.packages.${pkgs.stdenv.hostPlatform.system}) nvim;
       });
 
-      # Configurations for tests (D14: generic names). Not anybody's machine.
-      homeConfigurations.test = mkHomeConfiguration nixpkgs.legacyPackages.x86_64-linux [ ];
+      # The configuration for the EC2 test box (D14: a role, not a machine).
+      homeConfigurations.ec2-test-box = mkHomeConfiguration nixpkgs.legacyPackages.x86_64-linux [ ];
       checks = forAllSystems (pkgs:
         let
           options = self.lib.mkOptions { };

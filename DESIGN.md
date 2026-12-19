@@ -330,8 +330,9 @@ for your answer), **Open** (question).
   `defaults/options.toml`: `[neovim] enable = false` and `config_dir = ""`,
   mapped to `dotfiles.neovim.enable` and `dotfiles.neovim.configDir`
   (`lib.settingsFromOptions`). Outputs: `homeModules.default`, and for tests
-  `homeConfigurations.test` (generic name, D14; for `root` on Linux, the user
-  of the test box). Its options are those of
+  `homeConfigurations.ec2-test-box` (named after the role, the EC2 test box
+  the repo uses, not after a machine; D14; for `root` on Linux, the user of
+  the box). Its options are those of
   `tools/example-configs/options.example.toml`, never a local file. Checks on
   every system: the package, `home-test`, `home-test-linked`; on
   `x86_64-linux` only (platform independent): `stylua`.
@@ -411,7 +412,7 @@ for your answer), **Open** (question).
   runs the flake checks, and because the example enables Neovim: the start of
   the nix package with the config of the checkout
   (`nvim/tests/start.sh full --checkout`) and the activation of
-  `homeConfigurations.test` (for `root`).
+  `homeConfigurations.ec2-test-box` (for `root`).
 
 ## Current plan (proposals, adjusted to answers)
 

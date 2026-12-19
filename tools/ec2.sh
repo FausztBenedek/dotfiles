@@ -507,7 +507,7 @@ if [ "$(nix eval --json .#lib.testOptions.neovim.enable)" = true ]; then
   neovim_package=$(nix build --no-link --print-out-paths .#nvim)
   NVIM=$neovim_package/bin/nvim nvim/tests/start.sh full --checkout
   echo 'neovim: home-manager activation (of the box'"'"'s root user)'
-  home_generation=$(nix build --no-link --print-out-paths .#homeConfigurations.test.activationPackage)
+  home_generation=$(nix build --no-link --print-out-paths .#homeConfigurations.ec2-test-box.activationPackage)
   "$home_generation/activate"
   test -e "$HOME/.config/nvim/init.lua"
 fi
