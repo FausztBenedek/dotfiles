@@ -881,7 +881,6 @@ test_apply_runs_the_modules_of_the_example_options_on_the_box() {
   run_ec2_dry_run apply
   assert_contains "$captured_stderr" "nvim/tests/start.sh full" "the start of Neovim is among the checks"
   assert_contains "$captured_stderr" "homeConfigurations.test.activationPackage" "home-manager is activated"
-  assert_contains "$captured_stderr" "nixosConfigurations.test.config.environment.systemPath" "the NixOS module is built"
 }
 
 # ---- down ------------------------------------------------------------------

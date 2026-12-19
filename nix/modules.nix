@@ -1,4 +1,4 @@
-# Modules for home-manager and NixOS, one per tool. They only deliver: the
+# Modules for home-manager, one per tool. They only deliver: the
 # config is the native one in configs/ (D5).
 #
 #   nvimPackages  the packages of nvim/package.nix of the system, per system
@@ -30,8 +30,8 @@ in
 {
   inherit settingsFromOptions;
 
-  # Installs the plain package (tools and plugins, no config) and links the
-  # config to ~/.config/nvim.
+  # Installs the package (tools and plugins, no config) and links the config
+  # to ~/.config/nvim.
   homeModule = { config, lib, pkgs, ... }:
     let cfg = config.dotfiles.neovim;
     in {
@@ -42,17 +42,6 @@ in
           if cfg.configDir != ""
           then config.lib.file.mkOutOfStoreSymlink cfg.configDir
           else nvimConfigDir;
-      };
-    };
-
-  # Installs the standalone package system-wide, which brings its own copy of
-  # the config (no per-user linking).
-  nixosModule = { config, lib, pkgs, ... }:
-    let cfg = config.dotfiles.neovim;
-    in {
-      imports = [ neovimOptions ];
-      config = lib.mkIf cfg.enable {
-        environment.systemPackages = [ nvimPackages.${pkgs.stdenv.hostPlatform.system}.default ];
       };
     };
 }

@@ -7,7 +7,7 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Sub-flake (D16): can be run on its own, `nix run github:<owner>/<repo>?dir=nvim`.
+    # Sub-flake (D16): has its own lock, so it can be updated on its own.
     nvim = {
       url = "path:./nvim";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -43,7 +43,7 @@
           {
             home =
               if pkgs.stdenv.hostPlatform.isDarwin
-              then { username = "test"; homeDirectory = "/Users/test"; stateVersion = "25.11"; }
+              then { username = "benedekfauszt"; homeDirectory = "/Users/benedekfauszt"; stateVersion = "25.11"; }
               else { username = "root"; homeDirectory = "/root"; stateVersion = "25.11"; };
           }
         ] ++ extraModules;
@@ -55,29 +55,13 @@
       lib.testOptions = testOptions;
 
       homeModules.default = modules.homeModule;
-      nixosModules.default = modules.nixosModule;
 
       packages = forAllSystems (pkgs: {
-        inherit (nvim.packages.${pkgs.stdenv.hostPlatform.system}) default nvim;
+        inherit (nvim.packages.${pkgs.stdenv.hostPlatform.system}) nvim;
       });
-      apps = nvim.apps;
 
       # Configurations for tests (D14: generic names). Not anybody's machine.
       homeConfigurations.test = mkHomeConfiguration nixpkgs.legacyPackages.x86_64-linux [ ];
-      nixosConfigurations.test = lib.nixosSystem {
-        system = "x86_64-linux";
-        modules = [
-          modules.nixosModule
-          (modules.settingsFromOptions testOptions)
-          {
-            # Enough to evaluate; this is no bootable system.
-            boot.loader.grub.enable = false;
-            fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
-            system.stateVersion = "25.11";
-          }
-        ];
-      };
-
       checks = forAllSystems (pkgs:
         let
           options = self.lib.mkOptions { };
@@ -90,8 +74,7 @@
             "touch $out"
           );
 
-          neovim = nvim.packages.${system}.default;
-          neovim-plain = nvim.packages.${system}.nvim;
+          neovim = nvim.packages.${system}.nvim;
           home-test = (mkHomeConfiguration pkgs [ ]).activationPackage;
           # The config linked out of the store, as on a machine with a checkout.
           home-test-linked = (mkHomeConfiguration pkgs [
@@ -101,12 +84,6 @@
           # Platform independent, so it runs on one system only (AGENTS.md).
           stylua = pkgs.runCommand "stylua" { nativeBuildInputs = [ pkgs.stylua ]; } ''
             stylua --check ${./configs/nvim}
-            touch $out
-          '';
-
-          # Evaluated completely, but not built: a whole system is too big for a check.
-          nixos-test = pkgs.runCommand "nixos-test" { } ''
-            echo ${builtins.unsafeDiscardStringContext self.nixosConfigurations.test.config.system.build.toplevel.drvPath}
             touch $out
           '';
         });

@@ -1,14 +1,9 @@
-# The two Neovim packages, as a function of a nixpkgs set. Used by the sub-flake
-# in this directory (own nixpkgs pin) and by the root flake.
+# The Neovim package, as a function of a nixpkgs set: the tools on PATH and the
+# nix-managed plugins, no config. Used by the sub-flake in this directory (own
+# nixpkgs pin) and by the root flake. The home-manager module installs it and
+# links ~/.config/nvim to the checkout, so the config stays editable.
 #
-#   default  standalone: tools on PATH, nix-managed plugins, and XDG_CONFIG_HOME
-#            pointing at a copy of configs/nvim in the store. For `nix run` on a
-#            machine without a checkout, and for the NixOS module.
-#   nvim     plain wrapper: tools on PATH and nix-managed plugins, no config.
-#            For the home-manager module, which links ~/.config/nvim to the
-#            checkout, so the config stays editable.
-#
-# Both select the full profile (DOTFILES_NVIM_PROFILE=full, see
+# It selects the full profile (DOTFILES_NVIM_PROFILE=full, see
 # configs/nvim/lua/dotfiles/options.lua).
 { pkgs, configDir }:
 let
@@ -45,32 +40,19 @@ let
   # Tools without a package of their own in tools.toml, kept explicit.
   specialPackages = [ pkgs.vimPlugins.blink-cmp ]
     ++ lib.optional (palantirJavaFormat != null) palantirJavaFormat;
-
-  configHome = pkgs.runCommand "nvim-config-home" { } ''
-    mkdir -p $out
-    ln -s ${configDir} $out/nvim
-  '';
-
-  mkNeovim = { name, withConfig }:
-    let
-      wrapperArguments = [
-        "--set DOTFILES_NVIM_PROFILE full"
-        "--set MARKDOWN_PREVIEW_PATH ${pkgs.vimPlugins.markdown-preview-nvim}"
-        "--set BLINK_CMP_PATH ${pkgs.vimPlugins.blink-cmp}"
-        "--set TREESITTER_PARSERS ${treesitterParsers}"
-        "--set NIX_MANAGED_NEOVIM_PLUGINS ${nixManagedPlugins}"
-        "--set DEBUGPY_PYTHON ${debugpyPython}/bin/python"
-        "--prefix PATH : ${lib.makeBinPath (toolPackages ++ specialPackages)}"
-      ] ++ lib.optional withConfig "--set XDG_CONFIG_HOME ${configHome}";
-    in
-    pkgs.symlinkJoin {
-      inherit name;
-      nativeBuildInputs = [ pkgs.makeWrapper ];
-      paths = [ pkgs.neovim ];
-      postBuild = "wrapProgram $out/bin/nvim ${lib.concatStringsSep " " wrapperArguments}";
-    };
 in
-{
-  default = mkNeovim { name = "neovim-standalone"; withConfig = true; };
-  nvim = mkNeovim { name = "neovim"; withConfig = false; };
+pkgs.symlinkJoin {
+  name = "neovim";
+  nativeBuildInputs = [ pkgs.makeWrapper ];
+  paths = [ pkgs.neovim ];
+  postBuild = ''
+    wrapProgram $out/bin/nvim \
+      --set DOTFILES_NVIM_PROFILE full \
+      --set MARKDOWN_PREVIEW_PATH ${pkgs.vimPlugins.markdown-preview-nvim} \
+      --set BLINK_CMP_PATH ${pkgs.vimPlugins.blink-cmp} \
+      --set TREESITTER_PARSERS ${treesitterParsers} \
+      --set NIX_MANAGED_NEOVIM_PLUGINS ${nixManagedPlugins} \
+      --set DEBUGPY_PYTHON ${debugpyPython}/bin/python \
+      --prefix PATH : ${lib.makeBinPath (toolPackages ++ specialPackages)}
+  '';
 }

@@ -319,27 +319,22 @@ for your answer), **Open** (question).
   `inputs.nixpkgs.follows` works with `../` too and puts no hash in
   `flake.lock`; so the root flake takes the sub-flake as an input, with one
   nixpkgs.
-- D34. Packages and modules. `packages.<system>.default` is the standalone
-  package: the tools on PATH, the nix-managed plugins (nvim-treesitter with
-  all parsers, blink.cmp, markdown-preview) through environment variables,
-  `DOTFILES_NVIM_PROFILE=full`, and `XDG_CONFIG_HOME` pointing at a store copy
-  of `configs/nvim`: the one place an immutable copy is unavoidable, as a
-  remote box has no checkout (`nix run` of the README, the NixOS module).
-  `packages.<system>.nvim` is the plain wrapper without the config: the
-  home-manager module installs it and links `~/.config/nvim` to
-  `config_dir`, a checkout of the machine, with `mkOutOfStoreSymlink`, so the
-  config stays editable ("not an immutable config"); empty `config_dir` links
-  the store copy. The NixOS module installs the standalone package
-  system-wide. Options in `defaults/options.toml`: `[neovim] enable = false`
-  and `config_dir = ""`, mapped to `dotfiles.neovim.enable` and
-  `dotfiles.neovim.configDir` (`lib.settingsFromOptions`). Outputs:
-  `homeModules.default`, `nixosModules.default`, and for tests
-  `homeConfigurations.test` and `nixosConfigurations.test` (generic names, D14;
-  the first is for `root` on Linux, the user of the test box). Their options
-  are those of `tools/example-configs/options.example.toml`, never a local
-  file. Checks on every system: both packages, `home-test`, `home-test-linked`;
-  on `x86_64-linux` only (platform independent): `stylua` and `nixos-test`
-  (the NixOS configuration is evaluated completely, not built).
+- D34. Package and module. `packages.<system>.nvim` is the wrapper without
+  the config: the tools on PATH, the nix-managed plugins (nvim-treesitter with
+  all parsers, blink.cmp, markdown-preview) through environment variables, and
+  `DOTFILES_NVIM_PROFILE=full`. The home-manager module installs it and links
+  `~/.config/nvim` to `config_dir`, a checkout of the machine, with
+  `mkOutOfStoreSymlink`, so the config stays editable ("not an immutable
+  config"); empty `config_dir` links a store copy. There is no standalone
+  package (`nix run`) and no NixOS module: neither is needed. Options in
+  `defaults/options.toml`: `[neovim] enable = false` and `config_dir = ""`,
+  mapped to `dotfiles.neovim.enable` and `dotfiles.neovim.configDir`
+  (`lib.settingsFromOptions`). Outputs: `homeModules.default`, and for tests
+  `homeConfigurations.test` (generic name, D14; for `root` on Linux, the user
+  of the test box). Its options are those of
+  `tools/example-configs/options.example.toml`, never a local file. Checks on
+  every system: the package, `home-test`, `home-test-linked`; on
+  `x86_64-linux` only (platform independent): `stylua`.
 - D35. Profiles. **core** (no nix): the options and keymaps, the lazy plugins
   that need no server (oil, mini.pick, git, formatters, overseer, pi-nvim,
   theme, ...) **and tree-sitter**: without `TREESITTER_PARSERS`, lazy installs
@@ -412,13 +407,11 @@ for your answer), **Open** (question).
   are later work in `nvim/`.
 - D39. `ec2.sh apply` ("do not send local options" answer): sends only the
   working tree. Nothing from the local directory (D12) goes to the box; the
-  flake's test configurations use the example options (D34). On the box it
+  flake's test configuration uses the example options (D34). On the box it
   runs the flake checks, and because the example enables Neovim: the start of
-  the standalone package (`nvim/tests/start.sh full`), the activation of
-  `homeConfigurations.test` (for `root`), and a build of the system path of
-  `nixosConfigurations.test`. The box runs the AMI's own system, which is not
-  switched to a configuration of this flake (not practical); the module is
-  built, not activated.
+  the nix package with the config of the checkout
+  (`nvim/tests/start.sh full --checkout`) and the activation of
+  `homeConfigurations.test` (for `root`).
 
 ## Current plan (proposals, adjusted to answers)
 

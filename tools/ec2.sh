@@ -503,18 +503,13 @@ nix eval --json --apply 'f: f { }' .#lib.mkOptions
 
 # What a tool's options enable is tried for real, as far as the box allows.
 if [ "$(nix eval --json .#lib.testOptions.neovim.enable)" = true ]; then
-  echo 'neovim: start of the standalone package'
-  neovim_package=$(nix build --no-link --print-out-paths .#default)
-  NVIM=$neovim_package/bin/nvim nvim/tests/start.sh full
+  echo 'neovim: start of the nix package'
+  neovim_package=$(nix build --no-link --print-out-paths .#nvim)
+  NVIM=$neovim_package/bin/nvim nvim/tests/start.sh full --checkout
   echo 'neovim: home-manager activation (of the box'"'"'s root user)'
   home_generation=$(nix build --no-link --print-out-paths .#homeConfigurations.test.activationPackage)
   "$home_generation/activate"
   test -e "$HOME/.config/nvim/init.lua"
-  # The box runs an AMI's system, not one of this flake: the NixOS module is
-  # built, not switched to.
-  echo 'neovim: NixOS module (system path only)'
-  system_path=$(nix build --no-link --print-out-paths .#nixosConfigurations.test.config.environment.systemPath)
-  test -x "$system_path/bin/nvim"
 fi
 echo 'all checks passed'
 EOF

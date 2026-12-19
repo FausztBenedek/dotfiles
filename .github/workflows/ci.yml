@@ -34,14 +34,14 @@ jobs:
         run: |
           nix eval --json --apply 'f: f { }' .#lib.mkOptions
 
-      # Starts the standalone package the way a first start goes (plugins are
+      # Starts the nix package, with the config of the checkout, the way a first start goes (plugins are
       # cloned, no error may show, the second start prints nothing) and checks
       # the parsers, in a scratch directory. Needs the network, so it cannot be
       # a check of the flake; the stylua check of configs/nvim is one.
       - name: Start Neovim (nix package)
         run: |
-          nix build .#default --out-link result-nvim
-          NVIM="$PWD/result-nvim/bin/nvim" nvim/tests/start.sh full
+          nix build .#nvim --out-link result-nvim
+          NVIM="$PWD/result-nvim/bin/nvim" nvim/tests/start.sh full --checkout
 
       # Creates the local config from the examples, leaves an edited one alone,
       # works when run and when sourced, and changes nothing in a dry run
@@ -82,8 +82,8 @@ jobs:
 
       - name: Start Neovim (nix package)
         run: |
-          nix build .#default --out-link result-nvim
-          NVIM="$PWD/result-nvim/bin/nvim" nvim/tests/start.sh full
+          nix build .#nvim --out-link result-nvim
+          NVIM="$PWD/result-nvim/bin/nvim" nvim/tests/start.sh full --checkout
 
       # The same as on Linux, and it also sources the script into zsh, the
       # default shell here.
