@@ -316,19 +316,7 @@ end
 vim.opt.rtp:prepend(lazypath)
 
 -- Each profile has its own lockfile: lazy drops the plugins a profile does not use from it.
--- A config in a read-only place (the copy in the nix store) cannot write its lockfile, so the lockfile
--- is seeded into the state directory once and lazy writes there.
 local lockfile = vim.fn.stdpath("config") .. (is_full_profile and "/lazy-lock.json" or "/lazy-lock-core.json")
-local lockfile_is_writable = vim.fn.filewritable(lockfile) == 1
-	or (vim.fn.filereadable(lockfile) == 0 and vim.fn.filewritable(vim.fn.stdpath("config")) == 2)
-if not lockfile_is_writable then
-	local state_lockfile = vim.fn.stdpath("state") .. "/lazy-lock.json"
-	if vim.fn.filereadable(state_lockfile) == 0 and vim.fn.filereadable(lockfile) == 1 then
-		vim.fn.mkdir(vim.fn.stdpath("state"), "p")
-		vim.fn.writefile(vim.fn.readfile(lockfile), state_lockfile)
-	end
-	lockfile = state_lockfile
-end
 local opts = { lockfile = lockfile }
 -- With the nix packages, the parsers and nvim-treesitter come from nix. Without them, lazy installs
 -- nvim-treesitter (see the plugin list below) and the parsers are built on first start.

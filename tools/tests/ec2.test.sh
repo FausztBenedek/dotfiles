@@ -853,7 +853,7 @@ test_apply_for_real_sends_the_working_tree_and_runs_the_checks() {
   assert_equals "22 $fake_own_ip/32" "$(cat "$stub_state_dir/inbound-rules")" "the rule of this IP"
   # ssh.calls is quoted for a shell, with a backslash before every space
   ssh_calls_text=$(cat "$stub_state_dir/ssh.calls")
-  assert_contains "${ssh_calls_text//\\/}" "rm -rf dotfiles && mkdir dotfiles && tar -C dotfiles -xf -" "the box is emptied and unpacked into"
+  assert_contains "${ssh_calls_text//\\/}" "rm -rf .config/dotfiles && mkdir -p .config/dotfiles && tar -C .config/dotfiles -xf -" "the box is emptied and unpacked into"
   assert_equals "$expected_working_tree_files" "$("$STUB_REAL_TAR" -tf "$stub_state_dir/ssh.stdin.1" | LC_ALL=C sort)" \
     "the archive has the tracked and untracked files, and neither ignored, deleted nor .git"
   assert_contains "$(cat "$stub_state_dir/ssh.calls")" "bash -se" "the checks run in bash on the box"

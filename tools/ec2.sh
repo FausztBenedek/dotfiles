@@ -490,13 +490,13 @@ send_working_tree() (
     return 0
   fi
   working_tree_files | COPYFILE_DISABLE=1 tar --null -T - -cf - |
-    ssh_box 'rm -rf dotfiles && mkdir dotfiles && tar -C dotfiles -xf -'
+    ssh_box 'rm -rf .config/dotfiles && mkdir -p .config/dotfiles && tar -C .config/dotfiles -xf -'
 )
 
 # The script run on the box by apply, for its bash.
 remote_check_script() {
   cat <<'EOF'
-cd dotfiles
+cd .config/dotfiles
 export NIX_CONFIG='experimental-features = nix-command flakes'
 nix flake check --all-systems --print-build-logs
 nix eval --json --apply 'f: f { }' .#lib.mkOptions

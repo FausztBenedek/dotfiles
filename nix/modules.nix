@@ -2,46 +2,32 @@
 # config is the native one in configs/ (D5).
 #
 #   nvimPackages  the packages of nvim/package.nix of the system, per system
-#   nvimConfigDir configs/nvim, as a path
-{ nvimPackages, nvimConfigDir }:
+{ nvimPackages }:
 let
   # What each tool module needs from the options of defaults/options.toml.
   settingsFromOptions = options: {
-    dotfiles.neovim = {
-      enable = options.neovim.enable;
-      configDir = options.neovim.config_dir;
-    };
+    dotfiles.neovim.enable = options.neovim.enable;
   };
 
   neovimOptions = { lib, ... }: {
     options.dotfiles.neovim = {
       enable = lib.mkEnableOption "Neovim with the tools and plugins of configs/nvim";
-      configDir = lib.mkOption {
-        type = lib.types.str;
-        default = "";
-        description = ''
-          Checkout to link ~/.config/nvim to (home-manager), so that the
-          config stays editable. Empty: a read-only copy from the store.
-        '';
-      };
     };
   };
 in
 {
   inherit settingsFromOptions;
 
-  # Installs the package (tools and plugins, no config) and links the config
-  # to ~/.config/nvim.
+  # Installs the package (tools and plugins, no config) and links
+  # ~/.config/nvim to configs/nvim of the checkout, which is expected at
+  # ~/.config/dotfiles, so that the config stays editable.
   homeModule = { config, lib, pkgs, ... }:
-    let cfg = config.dotfiles.neovim;
-    in {
+    {
       imports = [ neovimOptions ];
-      config = lib.mkIf cfg.enable {
+      config = lib.mkIf config.dotfiles.neovim.enable {
         home.packages = [ nvimPackages.${pkgs.stdenv.hostPlatform.system}.nvim ];
         xdg.configFile."nvim".source =
-          if cfg.configDir != ""
-          then config.lib.file.mkOutOfStoreSymlink cfg.configDir
-          else nvimConfigDir;
+          config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.config/dotfiles/configs/nvim";
       };
     };
 }

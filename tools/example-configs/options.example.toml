@@ -6,6 +6,3 @@
 
 [neovim]
 enable = true
-# The nix modules link ~/.config/nvim to this checkout's configs/nvim, so that
-# the config stays editable. Without it they use a read-only copy of the store.
-# config_dir = "/path/to/dotfiles/configs/nvim"

@@ -22,16 +22,12 @@
       mkOptions = import ./nix/options.nix { inherit lib; };
       modules = import ./nix/modules.nix {
         nvimPackages = nvim.packages;
-        nvimConfigDir = ./configs/nvim;
       };
 
       # The options of the configurations below, which exist to prove that the
       # modules work: the example that turns everything on, never a machine's
-      # local file (D12). The path to a checkout is of a machine, so the test
-      # configurations use the copy from the store.
-      testOptions = lib.recursiveUpdate
-        (self.lib.mkOptions (builtins.fromTOML (builtins.readFile ./tools/example-configs/options.example.toml)))
-        { neovim.config_dir = ""; };
+      # local file (D12).
+      testOptions = self.lib.mkOptions (builtins.fromTOML (builtins.readFile ./tools/example-configs/options.example.toml));
 
       # On Linux the user is root, which is who the test box logs in as, so
       # that the configuration can be activated there.
@@ -56,9 +52,11 @@
 
       homeModules.default = modules.homeModule;
 
-      packages = forAllSystems (pkgs: {
-        inherit (nvim.packages.${pkgs.stdenv.hostPlatform.system}) nvim;
-      });
+      # `nvim` is the stable name (`nix run .#nvim`); `default` is only what a bare
+      # `nix run .` starts and may change to something else later.
+      packages = lib.mapAttrs
+        (_system: sub: { inherit (sub) nvim; default = sub.nvim; })
+        nvim.packages;
 
       # The configuration for the EC2 test box (D14: a role, not a machine).
       homeConfigurations.ec2-test-box = mkHomeConfiguration nixpkgs.legacyPackages.x86_64-linux [ ];
@@ -76,10 +74,6 @@
 
           neovim = nvim.packages.${system}.nvim;
           home-test = (mkHomeConfiguration pkgs [ ]).activationPackage;
-          # The config linked out of the store, as on a machine with a checkout.
-          home-test-linked = (mkHomeConfiguration pkgs [
-            { dotfiles.neovim.configDir = lib.mkForce "/path/to/checkout/configs/nvim"; }
-          ]).activationPackage;
         } // lib.optionalAttrs (system == "x86_64-linux") {
           # Platform independent, so it runs on one system only (AGENTS.md).
           stylua = pkgs.runCommand "stylua" { nativeBuildInputs = [ pkgs.stylua ]; } ''

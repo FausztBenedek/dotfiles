@@ -323,18 +323,21 @@ for your answer), **Open** (question).
   the config: the tools on PATH, the nix-managed plugins (nvim-treesitter with
   all parsers, blink.cmp, markdown-preview) through environment variables, and
   `DOTFILES_NVIM_PROFILE=full`. The home-manager module installs it and links
-  `~/.config/nvim` to `config_dir`, a checkout of the machine, with
-  `mkOutOfStoreSymlink`, so the config stays editable ("not an immutable
-  config"); empty `config_dir` links a store copy. There is no standalone
-  package (`nix run`) and no NixOS module: neither is needed. Options in
-  `defaults/options.toml`: `[neovim] enable = false` and `config_dir = ""`,
-  mapped to `dotfiles.neovim.enable` and `dotfiles.neovim.configDir`
-  (`lib.settingsFromOptions`). Outputs: `homeModules.default`, and for tests
+  `~/.config/nvim` to `configs/nvim` of the checkout (`~/.config/dotfiles`,
+  D40) with `mkOutOfStoreSymlink`, so the config stays editable ("not an
+  immutable config"). There is no store copy of the config. There is no NixOS
+  module: it is not needed. The package is the default package of both
+  flakes, so `nix run .` (or `nix run ./nvim`, only in a git checkout: without `.git`
+  the sub-flake is its own root and cannot read `../configs/nvim`, use
+  `nix run 'path:.?dir=nvim'`) starts the wrapper; it has no
+  config of its own and uses `~/.config/nvim`. Option in
+  `defaults/options.toml`: `[neovim] enable = false`, mapped to
+  `dotfiles.neovim.enable` (`lib.settingsFromOptions`). Outputs: `homeModules.default`, and for tests
   `homeConfigurations.ec2-test-box` (named after the role, the EC2 test box
   the repo uses, not after a machine; D14; for `root` on Linux, the user of
   the box). Its options are those of
   `tools/example-configs/options.example.toml`, never a local file. Checks on
-  every system: the package, `home-test`, `home-test-linked`; on
+  every system: the package, `home-test`; on
   `x86_64-linux` only (platform independent): `stylua`.
 - D35. Profiles. **core** (no nix): the options and keymaps, the lazy plugins
   that need no server (oil, mini.pick, git, formatters, overseer, pi-nvim,
@@ -352,9 +355,7 @@ for your answer), **Open** (question).
   `~/.config/dotfiles-local/nvim.lua` (a Lua table, D5, D12), the profile
   only comes from the environment. Each profile has its own lockfile
   (`lazy-lock.json`, `lazy-lock-core.json`), because lazy drops the plugins a
-  profile does not use from its lockfile; a config in a read-only place (the
-  store copy) seeds the lockfile into the state directory once, which was
-  checked to fail otherwise ("Permission denied" while installing plugins).
+  profile does not use from its lockfile.
 - D36. `nvim/tools.toml`: the tools of the config in restricted TOML (D22), one
   section per tool, read by nix (`fromTOML`), `bootstrap/unix.sh` (awk) and
   `bootstrap/windows.ps1`. Keys: `profile` (`core` everywhere, `full` nix
@@ -413,6 +414,15 @@ for your answer), **Open** (question).
   the nix package with the config of the checkout
   (`nvim/tests/start.sh full --checkout`) and the activation of
   `homeConfigurations.ec2-test-box` (for `root`).
+- D40. Neovim config is only ever a symlink ("simpler" answers): the home
+  module links `~/.config/nvim` to `configs/nvim` of the checkout and has no
+  option for it, neither a store copy nor a path (`config_dir` and
+  `dotfiles.neovim.configDir` are gone). The checkout is expected at
+  `~/.config/dotfiles`, a convention of the repo; `ec2.sh apply` unpacks the
+  working tree there on the box. The `home-test-linked` check and the lockfile
+  seeding into the state directory (only needed for a read-only config) are
+  gone. The package still reads `treesitter-languages.json` from the repo at
+  build time.
 
 ## Current plan (proposals, adjusted to answers)
 

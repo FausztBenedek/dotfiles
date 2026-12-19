@@ -7,7 +7,3 @@
 
 [neovim]
 enable = false
-# Checkout to link ~/.config/nvim to, so that the config stays editable.
-# Empty: the nix modules use a read-only copy of configs/nvim from the store.
-# The path is machine specific, so it belongs in the local file.
-config_dir = ""
