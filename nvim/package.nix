@@ -45,6 +45,7 @@ pkgs.symlinkJoin {
   name = "neovim";
   nativeBuildInputs = [ pkgs.makeWrapper ];
   paths = [ pkgs.neovim ];
+  meta.mainProgram = "nvim";
   postBuild = ''
     wrapProgram $out/bin/nvim \
       --set DOTFILES_NVIM_PROFILE full \
