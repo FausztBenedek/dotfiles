@@ -24,3 +24,16 @@ repository, are in `DESIGN.md`. Read it before changing anything.
   `regex_for_aws_account`, not `re_account`; `lifetime_minutes`, not `lifetime`.
   Paths end in `_file` or `_dir`, and a local that shadows nothing still gets a
   name that is clear without its function.
+
+## Neovim
+
+- A change to `configs/nvim`, `nvim/` or the bootstraps is checked by starting
+  Neovim, not only by reading the code: `nvim/tests/start.sh full` with the nix
+  package (`NVIM=result/bin/nvim`), `nvim/tests/start.sh core --checkout` for the
+  profile without nix. Do not report a start as passing without running it.
+- `stylua --check configs/nvim` must pass (a flake check, Linux only).
+- Each profile has its own lockfile (`lazy-lock.json` for full,
+  `lazy-lock-core.json` for core); a start of the other profile rewrites its
+  own, so look at `git status` afterwards.
+- Never link `~/.config/nvim` on the maintainer's machine from a test or an
+  experiment: tests run with their own `HOME`, `XDG_*` and `DOTFILES_LOCAL_DIR`.

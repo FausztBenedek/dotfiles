@@ -7,8 +7,9 @@
 #                                ssh command to log in with (to paste as it is)
 #   tools/ec2.sh status          show the box, if there is one
 #   tools/ec2.sh ssh [command]   shell (or one command) on the box
-#   tools/ec2.sh apply           copy the working tree to the box and run the
-#                                default-config checks there
+#   tools/ec2.sh apply           copy the working tree to the box; run the flake
+#                                checks there and, for the tools the example
+#                                options enable, their start and their modules
 #   tools/ec2.sh down            terminate the box and close ssh again
 #   tools/ec2.sh lint FILE...    check config files; needs no AWS access
 #
@@ -489,21 +490,34 @@ send_working_tree() (
     return 0
   fi
   working_tree_files | COPYFILE_DISABLE=1 tar --null -T - -cf - |
-    ssh_box 'rm -rf dotfiles && mkdir dotfiles && tar -C dotfiles -xf -'
+    ssh_box 'rm -rf .config/dotfiles && mkdir -p .config/dotfiles && tar -C .config/dotfiles -xf -'
 )
 
 # The script run on the box by apply, for its bash.
 remote_check_script() {
   cat <<'EOF'
-cd dotfiles
+cd .config/dotfiles
 export NIX_CONFIG='experimental-features = nix-command flakes'
 nix flake check --all-systems --print-build-logs
-nix eval --json --apply 'f: f { }' .#lib.mkOptions
+
+# What a tool's options enable is tried for real, as far as the box allows.
+if [ "$(nix eval --impure --json --expr '(builtins.fromTOML (builtins.readFile ./tools/example-configs/options.example.toml)).neovim.enable or false')" = true ]; then
+  echo 'neovim: start of the nix package'
+  neovim_package=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.neovim)
+  NVIM=$neovim_package/bin/nvim nvim/tests/start.sh full --checkout
+  echo 'neovim: home-manager activation (of the box'"'"'s root user)'
+  home_generation=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.home-test)
+  "$home_generation/activate"
+  test -e "$HOME/.config/nvim/init.lua"
+fi
+echo 'all checks passed'
 EOF
 }
 
-# What "the default config" is so far: the checks CI runs, on the box (D26).
-# Applying home-manager/NixOS modules joins here once the first tool exists.
+# What "applying" is: the working tree goes to the box (nothing of this
+# machine's local files does, D12), the checks CI runs are run there (D26), and
+# so are the modules of the tools that tools/example-configs/options.example.toml
+# enables, which is what the flake's test configurations use.
 cmd_apply() {
   find_running_box # without a box there is nothing to open ssh for
   open_ssh

@@ -2,5 +2,8 @@
 # Restricted TOML: [section] headers and one-line `key = value` entries only
 # (value: true | false | "string" | number), `#` comments.
 #
-# A machine enables what it needs in its own local file, outside this repo.
-# No options exist yet; tools are added one by one.
+# A machine enables what it needs in its local file, outside this repo
+# (~/.config/dotfiles-local/options.toml, see tools/example-configs/).
+
+[neovim]
+enable = false
