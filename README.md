@@ -1,17 +1,25 @@
 # dotfiles
 
+## Neovim without nix
+
+`bootstrap/unix.sh nvim` (macOS) and `bootstrap/windows.ps1 -Tool nvim` install a
+smaller set of tools, the core profile, and link the config (see
+`nvim/tools.toml`). With nix, the home-manager module installs the full profile.
+
 Personal configuration for macOS, NixOS and Windows, in one repository.
 
-Design decisions live in [DESIGN.md](DESIGN.md). Status: skeleton, CI that
-evaluates the default options on Linux, macOS and Windows, and a script for a
-throw-away EC2 test box.
+Design decisions live in [DESIGN.md](DESIGN.md). Status: skeleton, the
+Neovim config as the pilot tool (milestone 1), CI on Linux, macOS (with and
+without nix) and Windows, and a script for a throw-away EC2 test box.
 
 ## Layout
 
 - `defaults/`: tracked default options, every option present and switched off
-- `configs/<tool>/`: native config files
+- `configs/<tool>/`: native config files (`configs/nvim`)
+- `nvim/`: sub-flake that builds Neovim with its tools and plugins, the list of
+  tools (`tools.toml`, read by nix and by both bootstraps) and the start tests
 - `specs/`: markdown specs for agent-generated configs
-- `nix/`: flake pieces (options, modules, checks)
+- `nix/`: flake pieces (options, modules: `homeModules.default`)
 - `bootstrap/`: delivery without nix (`unix.sh`, `windows.ps1`); source `unix.sh` and run
   `bootstrap_<tool>` for what you need, e.g. `bootstrap_ec2` creates the local config
   from the example in `tools/example-configs/`

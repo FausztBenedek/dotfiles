@@ -1,0 +1,8 @@
+# Local options of this machine. Anything left out keeps the default of
+# defaults/options.toml, which documents every option.
+#
+# Restricted TOML: [section] headers and one-line `key = value` entries only,
+# whole-line `#` comments.
+
+[neovim]
+enable = true
